@@ -20,7 +20,7 @@ window.IP_MARCHANDS = function (ctx) {
     return cacheMarchands[id];
   }
   const nomM = (m) => (m && (m.nom_marchand || m.nom)) || '';
-  const badgeM = (m) => m.verification === 'verifie'
+  const badgeM = (m) => m.verification === 'nouveau' ? '<span class="badge badge-info">Nouveau vendeur</span>' : m.verification === 'verifie'
     ? '<span class="badge badge-ok" title="Boutique visitée par Import Public">✓ Vendeur vérifié</span>'
     : '<span class="badge badge-info" title="Identité vérifiée par Import Public">Vendeur identifié</span>';
   const lienBoutique = (m) => `${cfg.urlSite}/#/boutique/${m.slug}`;
@@ -102,7 +102,7 @@ window.IP_MARCHANDS = function (ctx) {
       <div class="deux-colonnes"><div class="colonne">
       <div class="carte"><h2>Comment ça marche</h2>
         <ul class="liste-avantages" id="cand-explic"></ul>
-        <p class="discret">Votre pièce d'identité sert uniquement à vérifier qui vous êtes. Elle n'est jamais montrée aux clients.</p></div>
+        <p class="discret">Aucune pièce d'identité n'est demandée pour vous inscrire. Elle vous sera demandée avant votre premier versement, pour la sécurité de tous, et n'est jamais montrée aux clients.</p></div>
       </div><div class="colonne">
       <form class="carte" id="form-cand">
         <label>Je veux</label>
@@ -118,12 +118,6 @@ window.IP_MARCHANDS = function (ctx) {
         <label for="c-lien">Votre lien de paiement (facultatif)</label><input id="c-lien" type="text" inputmode="url" placeholder="https://… (SasPay, Monniz…)">
         <div class="rangee"><div><label for="c-tm">Numéro T-Money</label><input id="c-tm" type="tel"></div>
           <div><label for="c-fl">numéro Flooz</label><input id="c-fl" type="tel"></div></div>
-        <h3>Vérification</h3>
-        <label for="c-ptype">Type de pièce</label>
-        <select id="c-ptype" required><option value="">Choisissez…</option><option value="cni">Carte nationale d'identité (recto et verso)</option><option value="permis">Permis de conduire (recto et verso)</option><option value="passeport">Passeport (page avec la photo)</option><option value="electeur">Carte d'électeur (face avec la photo)</option></select>
-        <label for="c-piece" id="l-piece">Photo du recto de la carte</label><input id="c-piece" type="file" accept="image/*" required>
-        <div id="z-verso"><label for="c-verso">Photo du verso de la carte</label><input id="c-verso" type="file" accept="image/*"></div>
-        <label for="c-selfie">Photo de vous tenant votre pièce</label><input id="c-selfie" type="file" accept="image/*" capture="user" required>
         <label for="c-photos" id="l-photos">Photos de votre boutique ou de vos articles (3 maximum)</label><input id="c-photos" type="file" accept="image/*" multiple>
         <button class="btn btn-large" style="margin-top:14px">Envoyer ma demande</button>
       </form></div></div>`;
@@ -156,15 +150,7 @@ window.IP_MARCHANDS = function (ctx) {
       document.getElementById('c-cat').placeholder = t === 'groupeur' ? 'Ex. : électronique, accessoires auto, mode…' : 'Ex. : pagnes et couture, savons, sacs, cosmétiques…';
     };
     document.querySelectorAll('input[name=type]').forEach((x) => x.addEventListener('change', majType)); majType();
-    const ptype = document.getElementById('c-ptype');
-    const majPiece = () => {
-      const cni = ['cni', 'permis'].includes(ptype.value);
-      document.getElementById('z-verso').hidden = !cni;
-      document.getElementById('c-verso').required = cni;
-      document.getElementById('l-piece').textContent = { cni: 'Photo du recto de la carte', permis: 'Photo du recto du permis', passeport: 'Photo de la page du passeport avec votre photo', electeur: 'Photo de la face de la carte avec votre photo' }[ptype.value] || 'Photo de la pièce';
-      document.querySelector('label[for=c-verso]').textContent = ptype.value === 'permis' ? 'Photo du verso du permis' : 'Photo du verso de la carte';
-    };
-    ptype.addEventListener('change', majPiece); majPiece();
+
     document.getElementById('form-cand').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const v = (id) => document.getElementById(id).value.trim();
@@ -177,9 +163,6 @@ window.IP_MARCHANDS = function (ctx) {
           if (r.error) throw r.error;
           return x.chemin;
         };
-        const piece = await up(document.getElementById('c-piece').files[0]);
-        const verso = ['cni', 'permis'].includes(ptype.value) ? await up(document.getElementById('c-verso').files[0]) : null;
-        const selfie = await up(document.getElementById('c-selfie').files[0]);
         const photos = [];
         for (const f of Array.from(document.getElementById('c-photos').files).slice(0, 3)) photos.push(await up(f));
         let lien = v('c-lien');
@@ -188,7 +171,7 @@ window.IP_MARCHANDS = function (ctx) {
           type: ev.target.querySelector('input[name=type]:checked').value, nom_boutique: v('c-nom'), categorie: v('c-cat') || null,
           description: v('c-desc') || null, ville: v('c-ville'), adresse: v('c-adr') || null, telephone: normTel(v('c-tel'), 'TG'),
           lien_paiement: lien || null, numero_tmoney: v('c-tm') ? normTel(v('c-tm'), 'TG') : null, numero_flooz: v('c-fl') ? normTel(v('c-fl'), 'TG') : null,
-          piece_type: ptype.value, piece_path: piece, piece_verso_path: verso, selfie_path: selfie, photos
+          photos
         });
         if (error) { toast(msgErreur(error), 'ko'); return; }
         toast('Demande envoyée ! Nous vous répondons dans votre messagerie.');
@@ -227,7 +210,7 @@ window.IP_MARCHANDS = function (ctx) {
     else if (onglet === 'articles') articles(zone, e, m, recharger);
     else if (onglet === 'campagnes') campagnes(zone, e, m, recharger);
     else if (onglet === 'clients') clients(zone, e);
-    else if (onglet === 'gains') gains(zone, m);
+    else if (onglet === 'gains') gains(zone, m).then(() => brancherIdentite(m, recharger));
     else if (onglet === 'fiche') fiche(zone, m, recharger);
   }
 
@@ -242,6 +225,7 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="tuile orange"><b>${m.type === 'groupeur' ? e.campagnes.filter((c) => c.statut !== 'brouillon').length : e.offres.filter((o) => o.statut === 'active').length}</b>
           <span>${m.type === 'groupeur' ? 'Groupages publiés' : 'Articles en vente'}</span></div>
       </div>
+      ${m.identite_statut && m.identite_statut !== 'verifiee' ? `<div class="alerte alerte-info">${m.identite_statut === 'en_attente' ? 'Votre pièce d\'identité est en cours de vérification.' : `Avant votre premier versement, vérifiez votre identité : <a href="#/espace-vendeur/${m.id}/gains">c'est ici, en 2 minutes</a>.`}</div>` : ''}
       <div class="carte"><h2>Votre lien de boutique</h2>
         <p class="discret">Partagez-le sur vos statuts et dans vos groupes : vos clients voient tous vos ${m.type === 'groupeur' ? 'groupages' : 'articles'} au même endroit.</p>
         <div class="ls-url"><code>${esc(url)}</code><button type="button" class="btn btn-second btn-petit" id="ev-copier">Copier</button>
@@ -427,7 +411,20 @@ window.IP_MARCHANDS = function (ctx) {
     if (error) { zone.innerHTML = `<div class="carte vide">${esc(msgErreur(error))}</div>`; return; }
     const groupeur = m.type === 'groupeur';
     const lien = ((etat.groupeur && etat.groupeur.lien_paiement_general) || '').trim();
-    zone.innerHTML = `
+    const { data: idt } = await sb.rpc('identite_marchand', { p_marchand: m.id });
+    const blocIdentite = !idt || idt.statut === 'verifiee' ? '' : idt.statut === 'en_attente'
+      ? '<div class="alerte alerte-info">Votre pièce d\'identité est en cours de vérification. Vous serez prévenu dès que c\'est fait.</div>'
+      : `<form class="carte" id="form-identite"><h2>Vérifiez votre identité pour recevoir votre argent</h2>
+        ${idt.statut === 'refusee' ? `<div class="alerte alerte-alerte">Pièce refusée : ${esc(idt.motif || '')}. Merci d'envoyer de nouvelles photos.</div>` : ''}
+        <p class="discret">Obligatoire avant le premier versement, pour la sécurité de vos clients et de vos gains. Votre pièce n'est jamais montrée aux clients.</p>
+        <label for="i-type">Type de pièce</label>
+        <select id="i-type" required><option value="">Choisissez…</option><option value="cni">Carte nationale d'identité (recto et verso)</option><option value="permis">Permis de conduire (recto et verso)</option>
+          <option value="passeport">Passeport (page avec la photo)</option><option value="electeur">Carte d'électeur (face avec la photo)</option></select>
+        <label for="i-recto" id="l-recto">Photo de la pièce</label><input id="i-recto" type="file" accept="image/*" required>
+        <div id="z-verso" hidden><label for="i-verso" id="l-verso">Photo du verso</label><input id="i-verso" type="file" accept="image/*"></div>
+        <label for="i-selfie">Photo de vous tenant votre pièce</label><input id="i-selfie" type="file" accept="image/*" capture="user" required>
+        <button class="btn btn-large" style="margin-top:14px">Envoyer pour vérification</button></form>`;
+    zone.innerHTML = blocIdentite + `
       <div class="tuiles">
         <div class="tuile orange"><b>${fcfa(g.en_attente)}</b><span>${groupeur ? 'En attente de la clôture' : 'En attente de la remise'}</span></div>
         <div class="tuile vert"><b>${fcfa(g.disponible)}</b><span>À vous verser</span></div>
@@ -448,6 +445,38 @@ window.IP_MARCHANDS = function (ctx) {
           ${groupeur ? `<td>${fcfa(v.commission)}<br><small class="discret">${Number(v.taux)} % de ${fcfa(v.marge)}</small></td>` : ''}<td>${fcfa(v.net)}</td><td>${esc(LIB_VENTE[v.statut] || v.statut)}</td></tr>`).join('')}</tbody></table>`
         : '<p class="discret">Aucune vente pour l\'instant.</p>'}</div>
       ${g.reglements.length ? `<div class="carte"><h2>Versements et règlements</h2>${g.reglements.map((r) => `<p>${esc(date(r.cree_le))} · ${r.sens === 'versement' ? 'Versé à vous' : r.sens === 'abonnement' ? 'Abonnement ' + esc(r.note || '') : 'Commission réglée'} · <b>${fcfa(r.montant)}</b>${r.reference ? ' · réf. ' + esc(r.reference) : ''}</p>`).join('')}</div>` : ''}`;
+  }
+
+  function brancherIdentite(m, recharger) {
+    const f = document.getElementById('form-identite');
+    if (!f) return;
+    const t = document.getElementById('i-type');
+    const maj = () => {
+      const rv = ['cni', 'permis'].includes(t.value);
+      document.getElementById('z-verso').hidden = !rv;
+      document.getElementById('i-verso').required = rv;
+      document.getElementById('l-recto').textContent = { cni: 'Photo du recto de la carte', permis: 'Photo du recto du permis', passeport: 'Photo de la page du passeport avec votre photo', electeur: 'Photo de la face de la carte avec votre photo' }[t.value] || 'Photo de la pièce';
+      document.getElementById('l-verso').textContent = t.value === 'permis' ? 'Photo du verso du permis' : 'Photo du verso de la carte';
+    };
+    t.addEventListener('change', maj); maj();
+    f.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      occupe(f.querySelector('button'), async () => {
+        const up = async (fi) => {
+          if (!fi) return null;
+          const x = await envoyerFichier(fi, etat.session.user.id);
+          const r = await sb.storage.from('candidatures').upload(x.chemin, x.blob, { contentType: x.type });
+          if (r.error) throw r.error;
+          return x.chemin;
+        };
+        const recto = await up(document.getElementById('i-recto').files[0]);
+        const verso = ['cni', 'permis'].includes(t.value) ? await up(document.getElementById('i-verso').files[0]) : null;
+        const selfie = await up(document.getElementById('i-selfie').files[0]);
+        const { error } = await sb.rpc('soumettre_identite', { p_marchand: m.id, p_type: t.value, p_recto: recto, p_verso: verso, p_selfie: selfie });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Merci ! Nous vérifions votre pièce et vous prévenons.'); recharger();
+      });
+    });
   }
 
   function clients(zone, e) {
