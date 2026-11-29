@@ -838,10 +838,10 @@
       setTimeout(() => brancherPaiement({ commandeId: o.commandeId, demandeId: o.demandeId, apres: o.apres }), 0);
       return marchands.blocPaiementMarchand(o.marchand, o.montant, texteWaPaiement(o.montant)) + `<div class="paiement" id="bloc-paiement">
         <h2>Déjà payé ?</h2>
-        <p class="aide" style="margin-top:0">Envoyez la référence reçue par SMS : le vendeur valide votre paiement et vous recevez votre reçu.</p>
+        <p class="aide" style="margin-top:0">Envoyez la référence reçue par SMS : nous vérifions votre paiement et vous recevez votre reçu.</p>
         <form id="form-paiement">
           <label for="op">Payé avec</label>
-          <select id="op" required><option value="tmoney">T-Money</option><option value="flooz">Flooz (Moov Money)</option><option value="monniz">Lien de paiement du vendeur</option></select>
+          <select id="op" required><option value="tmoney">T-Money</option><option value="flooz">Flooz (Moov Money)</option><option value="monniz">Lien de paiement Import Public</option></select>
           <label for="ref">Référence de la transaction</label>
           <input id="ref" required minlength="4" autocomplete="off">
           <label for="num">Numéro qui a payé</label>

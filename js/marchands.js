@@ -32,19 +32,17 @@ window.IP_MARCHANDS = function (ctx) {
     return `<a class="vendu-par" href="#/boutique/${esc(m.slug)}">${I.boutique || I.colis}<span>Vendu par <b>${esc(nomM(m))}</b> ${badgeM(m)}<small>${esc(m.ville || '')} · voir la boutique</small></span>${I.fleche}</a>`;
   }
 
-  // Bloc de paiement quand l'argent va directement au marchand
+  // Paiement sécurisé : le client paie Import Public, qui reverse au marchand (clôture du groupage / article reçu)
   function blocPaiementMarchand(m, montant, texteWa) {
-    const lien = (m.lien_paiement_general || '').trim();
-    const nums = [m.numero_marchand_tmoney && ['T-Money', m.numero_marchand_tmoney], m.numero_marchand_flooz && ['Flooz', m.numero_marchand_flooz]].filter(Boolean);
+    const lien = ((etat.groupeur && etat.groupeur.lien_paiement_general) || '').trim();
     return `<div class="paiement-lien paiement-marchand">
-        <p class="pm-ordre">Vous payez directement <b>${esc(nomM(m))}</b>, ${m.verification === 'verifie' ? 'vendeur vérifié' : 'vendeur identifié'} sur Import Public.</p>
-        <div class="montant-saisir"><span>Montant à payer</span><b>${fcfa(montant)}</b>
+        <p class="pm-ordre"><b>Paiement sécurisé</b> : vous payez Import Public, qui garde votre argent et le reverse à <b>${esc(nomM(m))}</b>
+          ${m.type === 'groupeur' ? 'à la clôture du groupage' : 'seulement quand vous avez reçu votre article'}.</p>
+        <div class="montant-saisir"><span>Montant à saisir</span><b>${fcfa(montant)}</b>
           <button type="button" class="btn btn-second btn-petit" data-copier-montant="${Number(montant) || 0}">Copier le montant</button></div>
         ${lien ? `<a class="btn btn-large btn-ok" href="${esc(lien)}" target="_blank" rel="noopener">📱 Payer ${fcfa(montant)} par Mobile Money</a>` : ''}
-        ${nums.length ? `<div class="pm-numeros">${nums.map(([o, n]) => `<div><span>${o}</span><b>${esc(n)}</b></div>`).join('')}</div>` : ''}
-        ${m.paiement_reception ? '<p class="aide"><b>Ce vendeur accepte aussi le paiement à la réception du produit.</b></p>' : ''}
-        ${m.whatsapp ? `<a class="btn btn-second" href="${esc(waLien(m.whatsapp, texteWa || ''))}" target="_blank" rel="noopener">${I.whatsapp || ''} Écrire au vendeur sur WhatsApp</a>` : ''}
-        <p class="aide">Après le paiement, envoyez-nous la référence de la transaction ci-dessous : le vendeur valide votre paiement et vous êtes prévenu.</p>
+        ${m.paiement_reception ? '<p class="aide"><b>Vous préférez payer en espèces à la livraison ?</b> C\'est possible avec ce vendeur : il vous suffit de payer au moment où il vous remet l\'article.</p>' : ''}
+        <p class="aide">Pour votre sécurité, n'envoyez jamais d'argent directement à un vendeur avant d'avoir reçu votre article. Après le paiement, envoyez-nous la référence ci-dessous.</p>
       </div>`;
   }
 
@@ -104,7 +102,9 @@ window.IP_MARCHANDS = function (ctx) {
       <div class="deux-colonnes"><div class="colonne">
       <div class="carte"><h2>Comment ça marche</h2>
         <ul class="liste-avantages">
-          <li><b>Vos clients vous paient directement</b>, sur votre lien de paiement ou vos numéros Mobile Money. Nous ne gardons pas votre argent.</li>
+          <li><b>Paiement sécurisé</b> : vos clients paient Import Public, qui vous reverse l'argent (à la clôture du groupage, ou dès que le client a reçu son article). Vos clients achètent en confiance.</li>
+          <li><b>Vendeur</b> : 1 mois gratuit, puis un abonnement à partir de 2 000 F par mois, sans commission. Le paiement en espèces à la livraison reste possible.</li>
+          <li><b>Groupeur</b> : inscription gratuite, Import Public retient 10 % de votre marge seulement quand vous vendez.</li>
           <li><b>Nous gérons le service client</b> : suivi des commandes, notifications à chaque étape, litiges.</li>
           <li><b>Votre boutique a son propre lien</b> à partager, et vous voyez vos commandes, vos clients et vos chiffres.</li>
           <li><b>Vendeur</b> : vous vendez des articles disponibles au Togo. <b>Groupeur</b> : vous lancez des achats groupés depuis la Chine.</li>
@@ -121,9 +121,9 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="rangee"><div><label for="c-ville">Ville</label><input id="c-ville" required value="${esc(p.region && /lom/i.test(p.region) ? 'Lomé' : '')}" placeholder="Lomé"></div>
           <div><label for="c-tel">WhatsApp de la boutique</label><input id="c-tel" type="tel" required value="${esc(p.telephone || '')}"></div></div>
         <label for="c-adr">Adresse ou quartier de la boutique</label><input id="c-adr" maxlength="160" placeholder="Ex. : Adidogomé, près du marché">
-        <h3>Comment vos clients vous paient</h3>
-        <label for="c-lien">Votre lien de paiement (recommandé)</label><input id="c-lien" type="text" inputmode="url" placeholder="https://… (SasPay, Monniz…)">
-        <div class="rangee"><div><label for="c-tm">ou numéro T-Money</label><input id="c-tm" type="tel"></div>
+        <h3>Où vous verser votre argent</h3>
+        <label for="c-lien">Votre lien de paiement (facultatif)</label><input id="c-lien" type="text" inputmode="url" placeholder="https://… (SasPay, Monniz…)">
+        <div class="rangee"><div><label for="c-tm">Numéro T-Money</label><input id="c-tm" type="tel"></div>
           <div><label for="c-fl">numéro Flooz</label><input id="c-fl" type="tel"></div></div>
         <h3>Vérification</h3>
         <label for="c-ptype">Type de pièce</label>
@@ -145,7 +145,7 @@ window.IP_MARCHANDS = function (ctx) {
     document.getElementById('form-cand').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const v = (id) => document.getElementById(id).value.trim();
-      if (!v('c-lien') && !v('c-tm') && !v('c-fl')) { toast('Indiquez un lien de paiement ou au moins un numéro Mobile Money', 'ko'); return; }
+      if (!v('c-tm') && !v('c-fl')) { toast('Indiquez au moins un numéro Mobile Money pour recevoir vos versements', 'ko'); return; }
       occupe(ev.target.querySelector('button'), async () => {
         const uid = etat.session.user.id;
         const up = async (f) => {
@@ -191,7 +191,7 @@ window.IP_MARCHANDS = function (ctx) {
     const onglet = morceaux[2] || 'tableau';
     const groupeur = m.type === 'groupeur';
     const onglets = [['tableau', 'Tableau de bord'], ['commandes', 'Commandes'], groupeur ? ['campagnes', 'Mes groupages'] : ['articles', 'Mes articles'],
-      ['clients', 'Clients'], ['fiche', 'Ma boutique']];
+      ['gains', 'Mes gains'], ['clients', 'Clients'], ['fiche', 'Ma boutique']];
     const aTraiter = e.commandes.filter((c) => (c.type === 'article' && c.statut === 'nouvelle') || c.declare).length;
     vue.innerHTML = `
       <div class="ev-tete"><div><h1>${esc(nomM(m))}</h1><p class="discret">${groupeur ? 'Espace groupeur' : 'Espace vendeur'} · ${badgeM(m)}${m.statut === 'suspendu' ? ' <span class="badge badge-ko">Suspendu</span>' : ''}</p></div></div>
@@ -204,6 +204,7 @@ window.IP_MARCHANDS = function (ctx) {
     else if (onglet === 'articles') articles(zone, e, m, recharger);
     else if (onglet === 'campagnes') campagnes(zone, e, m, recharger);
     else if (onglet === 'clients') clients(zone, e);
+    else if (onglet === 'gains') gains(zone, m);
     else if (onglet === 'fiche') fiche(zone, m, recharger);
   }
 
@@ -223,7 +224,7 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="ls-url"><code>${esc(url)}</code><button type="button" class="btn btn-second btn-petit" id="ev-copier">Copier</button>
           <a class="btn btn-ok btn-petit" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Découvrez ma boutique sur Import Public : ' + url)}">Partager sur WhatsApp</a></div></div>
       <div class="carte"><h2>À savoir</h2><ul class="liste-avantages">
-        <li>Vos clients vous paient <b>directement</b>. Vérifiez chaque paiement sur votre compte avant de cliquer « Valider le paiement ».</li>
+        <li>Vos clients paient Import Public. Nous vérifions chaque paiement et vous reversons l'argent : suivez tout dans « Mes gains ».</li>
         <li>Import Public envoie automatiquement les messages à vos clients à chaque étape et gère le service client.</li>
         <li>Les questions sur vos produits vous sont transmises : répondez rapidement, c'est ce qui fait vendre.</li></ul></div>`;
     document.getElementById('ev-copier').addEventListener('click', async () => {
@@ -238,32 +239,27 @@ window.IP_MARCHANDS = function (ctx) {
       const actions = [];
       if (c.type === 'article' && c.statut === 'nouvelle') actions.push(`<button class="btn btn-ok btn-petit" data-a="confirmer" data-id="${c.id}">Disponible : confirmer</button>`,
         `<button class="btn btn-second btn-petit" data-a="indisponible" data-id="${c.id}">Indisponible</button>`);
-      const attendPaiement = (c.type === 'campagne' && c.statut === 'en_attente_paiement') || (c.type === 'article' && (['devis_envoye', 'acceptee'].includes(c.statut) || (c.statut === 'arrivee' && !c.paye)));
-      if (attendPaiement) actions.push(`<button class="btn btn-petit" data-a="payer" data-id="${c.id}" data-type="${c.type}" data-montant="${c.montant}" data-ref="${esc(c.declare || '')}">Valider le paiement</button>`);
+      if (c.type === 'article' && m.paiement_reception && c.statut === 'arrivee' && !c.paye) actions.push(`<button class="btn btn-ok btn-petit" data-a="especes" data-id="${c.id}" data-montant="${c.montant}">Remis et payé en espèces</button>`);
       if (c.type === 'article' && (c.statut === 'payee' || (m.paiement_reception && ['devis_envoye', 'acceptee'].includes(c.statut)))) actions.push(`<button class="btn btn-second btn-petit" data-a="pret" data-id="${c.id}">Article prêt</button>`);
-      if (c.type === 'article' && c.statut === 'arrivee') actions.push(`<button class="btn btn-ok btn-petit" data-a="livree" data-id="${c.id}">Remis au client</button>`);
+      if (c.type === 'article' && c.statut === 'arrivee' && c.paye) actions.push(`<button class="btn btn-ok btn-petit" data-a="livree" data-id="${c.id}">Remis au client</button>`);
       return `<div class="carte ev-cmd">
         <div class="ev-cmd-tete"><b>${esc(c.produit)}</b>${badge(c.statut)}</div>
         <p class="discret">${c.quantite} pièce${c.quantite > 1 ? 's' : ''}${c.variante ? ' · ' + esc(typeof c.variante === 'string' ? c.variante : Object.values(c.variante || {}).join(', ')) : ''} · ${fcfa(c.montant)} · ${esc(date(c.date))}</p>
         <p>${esc(c.client || 'Client')} · <a href="${esc(waLien(c.telephone || '', 'Bonjour ' + (c.client || '').split(' ')[0] + ', '))}" target="_blank" rel="noopener">${esc(c.telephone || '')}</a></p>
-        ${c.declare ? `<div class="alerte alerte-info">Le client a déclaré avoir payé · référence <b>${esc(c.declare)}</b>. Vérifiez sur votre compte puis validez.</div>` : ''}
-        ${c.paye ? `<p class="discret">Payé : ${fcfa(c.paye)}</p>` : ''}
+        ${c.declare ? `<div class="alerte alerte-info">Le client a déclaré avoir payé · référence <b>${esc(c.declare)}</b>. Import Public vérifie et vous prévient.</div>` : ''}
+        ${c.paye ? `<p class="discret">✓ Payé : ${fcfa(c.paye)}${c.type === 'article' ? (c.statut === 'livree' ? ' · reversé avec votre prochain versement' : ' · l\'argent vous est reversé après la remise') : ' · reversé à la clôture du groupage'}</p>` : ''}
         <div class="boutons">${actions.join('')}</div></div>`;
     }).join('');
     zone.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.a;
-      if (a === 'payer') {
-        const ref = prompt(`Paiement de ${fcfa(b.dataset.montant)} reçu sur votre compte ?\n\nIndiquez la référence de la transaction (visible dans le SMS de paiement) :`, b.dataset.ref || '');
-        if (ref === null) return;
-        const rep = (prompt('Reçu comment ? Tapez T (T-Money), F (Flooz) ou E (espèces)', 'T') || '').trim().toUpperCase();
-        if (!rep) return;
+      if (a === 'especes') {
+        if (!confirm(`Le client a bien reçu son article et vous a payé ${fcfa(b.dataset.montant)} en espèces ?`)) return;
         occupe(b, async () => {
-          const operateur = rep.startsWith('F') ? 'flooz' : rep.startsWith('E') ? 'especes' : 'tmoney';
-          const { error } = await sb.rpc('approuver_paiement', {
-            p_commande: b.dataset.type === 'campagne' ? b.dataset.id : null, p_demande: b.dataset.type === 'article' ? b.dataset.id : null,
-            p_montant: Number(b.dataset.montant), p_operateur: operateur, p_reference: ref.trim() || null, p_numero: null });
-          if (error) { toast(msgErreur(error), 'ko'); return; }
-          toast('Paiement validé : le client est prévenu'); recharger();
+          const r1 = await sb.rpc('approuver_paiement', { p_commande: null, p_demande: b.dataset.id, p_montant: Number(b.dataset.montant), p_operateur: 'especes', p_reference: null, p_numero: null });
+          if (r1.error) { toast(msgErreur(r1.error), 'ko'); return; }
+          const r2 = await sb.rpc('marchand_traiter_demande', { p_demande: b.dataset.id, p_action: 'livree', p_montant: null, p_motif: null });
+          if (r2.error) { toast(msgErreur(r2.error), 'ko'); return; }
+          toast('Vente enregistrée'); recharger();
         });
         return;
       }
@@ -300,6 +296,7 @@ window.IP_MARCHANDS = function (ctx) {
         <label>Délai de mise à disposition</label><select name="delai">${[[2, 'Sous 2 h'], [24, 'Sous 24 h'], [48, 'Sous 48 h'], [72, 'Sous 3 jours']].map(([v, l]) => `<option value="${v}"${Number(o.delai_heures || 24) === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <label>Photos</label><input name="photos" type="file" accept="image/*" multiple>
         ${(o.images || []).length ? `<p class="discret">${o.images.length} photo(s) déjà en ligne. Ajoutez-en pour les remplacer.</p>` : ''}
+        <label class="case"><input type="checkbox" name="avant" ${o.mise_en_avant ? 'checked' : ''}> Mettre en avant sur l'accueil (formules Pro et Premium)</label>
         <label>Statut</label><select name="statut">${[['active', 'En vente'], ['epuisee', 'Épuisé'], ['brouillon', 'Brouillon (caché)'], ['archivee', 'Archivé']].map(([v, l]) => `<option value="${v}"${o.statut === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <div class="boutons" style="margin-top:12px"><button class="btn">Enregistrer</button><button type="button" class="btn btn-lien" id="art-annuler">Annuler</button></div></form>`;
       f.scrollIntoView({ behavior: 'smooth' });
@@ -321,7 +318,7 @@ window.IP_MARCHANDS = function (ctx) {
           }
           if (fd.statut.value === 'active' && !images.length) { toast('Ajoutez au moins une photo avant de mettre en vente', 'ko'); return; }
           const ligne = { titre: fd.titre.value.trim(), accroche: fd.accroche.value.trim() || null, prix: Number(fd.prix.value), categorie: fd.categorie.value.trim() || null,
-            description: fd.description.value.trim() || null, delai_heures: Number(fd.delai.value), statut: fd.statut.value, images, image_url: images[0] || null };
+            description: fd.description.value.trim() || null, delai_heures: Number(fd.delai.value), statut: fd.statut.value, images, image_url: images[0] || null, mise_en_avant: fd.avant.checked };
           const r = oid ? await sb.from('offres').update(ligne).eq('id', oid) : await sb.from('offres').insert({ ...ligne, groupeur_id: m.id });
           if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
           toast('Article enregistré'); recharger();
@@ -352,6 +349,8 @@ window.IP_MARCHANDS = function (ctx) {
         <label>Description (caractéristiques, tailles, couleurs…)</label><textarea name="description" rows="4">${esc(c.description || '')}</textarea>
         <div class="rangee"><div><label>Prix par pièce (F CFA)</label><input name="prix" type="number" min="100" required value="${esc(c.prix_unitaire || '')}"></div>
           <div><label>Quota (pièces minimum)</label><input name="quota" type="number" min="1" required value="${esc(c.quota || '')}"></div></div>
+        <label>Votre coût par pièce (achat + transport jusqu'à Lomé), en F CFA</label><input name="cout" type="number" min="0" required value="${esc(c.cout_unitaire ?? '')}">
+        <p class="aide">Import Public retient ${Number(m.taux_commission || 10)} % de votre marge (prix de vente moins ce coût). Joignez si possible la capture de la commande fournisseur dans la description.</p>
         <div class="rangee"><div><label>Type de prix</label><select name="tp"><option value="HT"${c.type_prix !== 'TTC' ? ' selected' : ''}>Hors taxes (douane à l'arrivée)</option><option value="TTC"${c.type_prix === 'TTC' ? ' selected' : ''}>Tout compris</option></select></div>
           <div><label>Transport</label><select name="mode">${[['aerien', 'Aérien'], ['maritime', 'Maritime']].map(([v, l]) => `<option value="${v}"${c.mode_transport === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
         <label>Date de clôture des commandes</label><input name="cloture" type="datetime-local" required value="${local(c.date_cloture)}">
@@ -370,7 +369,8 @@ window.IP_MARCHANDS = function (ctx) {
             if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
             image = x.chemin;
           }
-          const ligne = { titre: fd.titre.value.trim(), description: fd.description.value.trim() || null, prix_unitaire: Number(fd.prix.value), quota: Number(fd.quota.value),
+          if (Number(fd.cout.value) >= Number(fd.prix.value)) { toast('Le coût doit être inférieur au prix de vente', 'ko'); return; }
+          const ligne = { titre: fd.titre.value.trim(), description: fd.description.value.trim() || null, prix_unitaire: Number(fd.prix.value), quota: Number(fd.quota.value), cout_unitaire: Number(fd.cout.value),
             type_prix: fd.tp.value, mode_transport: fd.mode.value, date_cloture: new Date(fd.cloture.value).toISOString(), image_url: image, images: image ? [image] : [] };
           const r = cid ? await sb.from('campagnes').update(ligne).eq('id', cid) : await sb.from('campagnes').insert({ ...ligne, groupeur_id: m.id, statut: 'brouillon' });
           if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
@@ -398,6 +398,35 @@ window.IP_MARCHANDS = function (ctx) {
     }));
   }
 
+  const LIB_VENTE = { en_attente: 'En attente', disponible: 'À vous verser', verse: 'Versé', a_encaisser: 'Commission due', encaisse: 'Réglé', annulee: 'Annulée' };
+  async function gains(zone, m) {
+    const { data: g, error } = await sb.rpc('gains_marchand', { p_marchand: m.id });
+    if (error) { zone.innerHTML = `<div class="carte vide">${esc(msgErreur(error))}</div>`; return; }
+    const groupeur = m.type === 'groupeur';
+    const lien = ((etat.groupeur && etat.groupeur.lien_paiement_general) || '').trim();
+    zone.innerHTML = `
+      <div class="tuiles">
+        <div class="tuile orange"><b>${fcfa(g.en_attente)}</b><span>${groupeur ? 'En attente de la clôture' : 'En attente de la remise'}</span></div>
+        <div class="tuile vert"><b>${fcfa(g.disponible)}</b><span>À vous verser</span></div>
+        <div class="tuile bleu"><b>${fcfa(g.verse)}</b><span>Déjà versé</span></div>
+        ${groupeur ? `<div class="tuile"><b>${fcfa(g.commission)}</b><span>Commission Import Public</span></div>` : ''}
+      </div>
+      ${g.a_encaisser > 0 ? `<div class="alerte alerte-alerte">Commission due sur vos ventes payées en espèces : <b>${fcfa(g.a_encaisser)}</b>. Réglez-la sur ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">notre lien de paiement</a>` : 'notre lien de paiement'} puis envoyez-nous la référence.</div>` : ''}
+      ${!groupeur ? `<div class="carte"><h2>Mon abonnement</h2>
+        <p>Formule <b>${esc((g.formule && g.formule.nom) || 'Essai gratuit')}</b> · ${g.abonnement_jusqu_au ? 'jusqu\'au <b>' + esc(date(g.abonnement_jusqu_au)) + '</b>' : ''}
+          ${g.a_jour ? '' : ' · <span class="badge badge-ko">Articles masqués : renouvelez</span>'}</p>
+        <div class="grille-ev">${(g.formules || []).map((f) => `<div class="carte formule"><b>${esc(f.nom)}</b><p class="formule-prix">${fcfa(f.prix)} <small>/ mois</small></p>
+          <ul class="liste-avantages"><li>${f.max_articles ? 'Jusqu\'à ' + f.max_articles + ' articles' : 'Articles illimités'}</li>
+          <li>${f.mises_en_avant ? f.mises_en_avant + ' articles mis en avant sur l\'accueil' : 'Pas de mise en avant'}</li></ul></div>`).join('')}</div>
+        <p class="aide">Pour payer ou changer de formule : réglez le montant sur ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">notre lien de paiement</a>` : 'notre lien de paiement'} en indiquant « Abonnement ${esc(nomM(m))} », puis envoyez-nous la référence dans la messagerie.</p></div>`
+        : `<div class="carte"><p class="discret">Import Public garde l'argent de vos clients jusqu'à la clôture du groupage, puis vous le verse en retenant <b>${Number(m.taux_commission || 10)} % de votre marge</b> (prix de vente moins votre coût déclaré).</p></div>`}
+      <div class="carte"><h2>Détail des ventes</h2>${g.ventes.length ? `<table class="tableau"><thead><tr><th>Vente</th><th>Montant</th>${groupeur ? '<th>Commission</th>' : ''}<th>Pour vous</th><th>Statut</th></tr></thead><tbody>
+        ${g.ventes.map((v) => `<tr><td>${esc(v.produit || '')}<br><small class="discret">${esc(date(v.cree_le))}${v.mode === 'reception' ? ' · espèces' : ''}</small></td><td>${fcfa(v.montant)}</td>
+          ${groupeur ? `<td>${fcfa(v.commission)}<br><small class="discret">${Number(v.taux)} % de ${fcfa(v.marge)}</small></td>` : ''}<td>${fcfa(v.net)}</td><td>${esc(LIB_VENTE[v.statut] || v.statut)}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="discret">Aucune vente pour l\'instant.</p>'}</div>
+      ${g.reglements.length ? `<div class="carte"><h2>Versements et règlements</h2>${g.reglements.map((r) => `<p>${esc(date(r.cree_le))} · ${r.sens === 'versement' ? 'Versé à vous' : r.sens === 'abonnement' ? 'Abonnement ' + esc(r.note || '') : 'Commission réglée'} · <b>${fcfa(r.montant)}</b>${r.reference ? ' · réf. ' + esc(r.reference) : ''}</p>`).join('')}</div>` : ''}`;
+  }
+
   function clients(zone, e) {
     const parClient = {};
     for (const c of e.commandes) {
@@ -418,7 +447,7 @@ window.IP_MARCHANDS = function (ctx) {
       <label>Présentation</label><textarea name="description" rows="3">${esc(m.description || '')}</textarea>
       <div class="rangee"><div><label>Ville</label><input name="ville" value="${esc(m.ville || '')}"></div><div><label>WhatsApp</label><input name="whatsapp" type="tel" value="${esc(m.whatsapp || '')}"></div></div>
       <label>Adresse</label><input name="adresse" value="${esc(m.adresse || '')}">
-      <h3>Paiement</h3>
+      <h3>Où vous verser votre argent</h3>
       <label>Lien de paiement</label><input name="lien" value="${esc(m.lien_paiement_general || '')}" placeholder="https://…">
       <div class="rangee"><div><label>T-Money</label><input name="tm" type="tel" value="${esc(m.numero_marchand_tmoney || '')}"></div><div><label>Flooz</label><input name="fl" type="tel" value="${esc(m.numero_marchand_flooz || '')}"></div></div>
       ${m.type === 'vendeur' ? `<label class="case"><input type="checkbox" name="reception" ${m.paiement_reception ? 'checked' : ''}> J'accepte le paiement à la réception du produit</label>` : ''}
