@@ -19,6 +19,21 @@ window.IP_ENVOIS = function (ctx) {
       <a class="carte carte-ac" href="#/envois"><span class="carte-ac-ico">${I.colis}</span><div><b>Mes envois</b><span>Colis envoyés et reçus</span></div>${I.fleche}</a>` : '';
   }
 
+  // Bloc « Envois de colis » sur la page Mes colis
+  async function blocMesColis() {
+    if (!voit() || !etat.session) return '';
+    const uid = etat.session.user.id;
+    const { data } = await sb.from('envois').select('reference,statut,description,ville_depart,ville_arrivee,total,cree_le,suivi_token,expediteur_id,destinataire_nom')
+      .or(`expediteur_id.eq.${uid},destinataire_id.eq.${uid}`).neq('statut', 'annule').order('cree_le', { ascending: false }).limit(10);
+    return `<div class="carte"><div class="ev-cmd-tete"><h2>Envois de colis</h2><a class="btn btn-petit" href="#/envoyer">+ Envoyer un colis</a></div>
+      ${(data || []).length ? data.map((e) => `<a class="ligne" href="#/envoi/${e.suivi_token}">
+          <div style="flex:1;min-width:0"><div class="ligne-titre">${esc(e.ville_depart)} → ${esc(e.ville_arrivee)} · ${esc(e.description)}</div>
+            <small>${esc(e.reference)} · ${e.expediteur_id === uid ? 'pour ' + esc(e.destinataire_nom) : 'reçu'} · ${esc(date(e.cree_le))}</small></div>
+          <span class="badge badge-info">${esc(libStatut(e.statut))}</span></a>`).join('')
+        : '<p class="discret">Envoyez un colis partout au Togo : déposez-le près de chez vous, vous et votre destinataire êtes prévenus à chaque étape.</p>'}
+      ${(data || []).length >= 10 ? '<a href="#/envois">Voir tous mes envois</a>' : ''}</div>`;
+  }
+
   async function vueEnvoyer() {
     if (!voit()) { vue.innerHTML = '<div class="carte vide">Bientôt disponible.</div>'; return; }
     if (!etat.session) { location.hash = '#/compte?apres=' + encodeURIComponent('#/envoyer'); return; }
@@ -143,6 +158,6 @@ window.IP_ENVOIS = function (ctx) {
   return {
     routes: { envoyer: vueEnvoyer, envois: vueMesEnvois, envoi: vueSuiviEnvoi },
     onglets: { envoyer: 'colis', envois: 'colis', envoi: 'colis' },
-    carteCompte
+    blocMesColis
   };
 };

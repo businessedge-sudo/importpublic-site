@@ -1505,6 +1505,7 @@
     }));
     const misAJour = (o) => derniere[o.campagne_id] && derniere[o.campagne_id] > (memo.lire('ip_vu_' + o.id) || 0);
 
+    const envoisHtml = await envois.blocMesColis();
     vue.innerHTML = `
       <h1>Mes colis</h1>
       ${aConfirmer ? `<div class="alerte alerte-alerte">${aConfirmer} commande${aConfirmer > 1 ? 's' : ''} préparée${aConfirmer > 1 ? 's' : ''} par un ambassadeur attend${aConfirmer > 1 ? 'ent' : ''} votre confirmation.</div>` : ''}
@@ -1524,7 +1525,7 @@
               <small>${date(d.created_at)}${d.montant_devis ? ' · ' + fcfa(d.montant_devis) : ''}</small></div>
             ${badge(d.statut)}</a>`).join('')
           : '<p class="discret">Aucune demande. <a href="#/sur-mesure">Faire une demande</a></p>'}
-      </div></div>`;
+      </div></div>${envoisHtml}`;
   }
 
   // ------------------------------------------------------------------
@@ -1761,7 +1762,6 @@
           <small>Communiquez-la à un ambassadeur ou à notre équipe pour être retrouvé rapidement.</small></div>
         ${carteEquipe}
         ${marchands.cartesCompte()}
-        ${envois.carteCompte()}
         ${carteAC}
         <div data-zone-notifs id="zone-alertes"></div>
         </div><div class="colonne">
