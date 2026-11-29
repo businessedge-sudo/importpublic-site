@@ -127,7 +127,7 @@ window.IP_MARCHANDS = function (ctx) {
           <div><label for="c-fl">numéro Flooz</label><input id="c-fl" type="tel"></div></div>
         <h3>Vérification</h3>
         <label for="c-ptype">Type de pièce</label>
-        <select id="c-ptype" required><option value="cni">Carte nationale d'identité (recto et verso)</option><option value="passeport">Passeport (page avec la photo)</option><option value="electeur">Carte d'électeur (face avec la photo)</option></select>
+        <select id="c-ptype" required><option value="">Choisissez…</option><option value="cni">Carte nationale d'identité (recto et verso)</option><option value="permis">Permis de conduire (recto et verso)</option><option value="passeport">Passeport (page avec la photo)</option><option value="electeur">Carte d'électeur (face avec la photo)</option></select>
         <label for="c-piece" id="l-piece">Photo du recto de la carte</label><input id="c-piece" type="file" accept="image/*" required>
         <div id="z-verso"><label for="c-verso">Photo du verso de la carte</label><input id="c-verso" type="file" accept="image/*"></div>
         <label for="c-selfie">Photo de vous tenant votre pièce</label><input id="c-selfie" type="file" accept="image/*" capture="user" required>
@@ -136,10 +136,11 @@ window.IP_MARCHANDS = function (ctx) {
       </form></div></div>`;
     const ptype = document.getElementById('c-ptype');
     const majPiece = () => {
-      const cni = ptype.value === 'cni';
+      const cni = ['cni', 'permis'].includes(ptype.value);
       document.getElementById('z-verso').hidden = !cni;
       document.getElementById('c-verso').required = cni;
-      document.getElementById('l-piece').textContent = { cni: 'Photo du recto de la carte', passeport: 'Photo de la page du passeport avec votre photo', electeur: 'Photo de la face de la carte avec votre photo' }[ptype.value];
+      document.getElementById('l-piece').textContent = { cni: 'Photo du recto de la carte', permis: 'Photo du recto du permis', passeport: 'Photo de la page du passeport avec votre photo', electeur: 'Photo de la face de la carte avec votre photo' }[ptype.value] || 'Photo de la pièce';
+      document.querySelector('label[for=c-verso]').textContent = ptype.value === 'permis' ? 'Photo du verso du permis' : 'Photo du verso de la carte';
     };
     ptype.addEventListener('change', majPiece); majPiece();
     document.getElementById('form-cand').addEventListener('submit', (ev) => {
@@ -155,7 +156,7 @@ window.IP_MARCHANDS = function (ctx) {
           return x.chemin;
         };
         const piece = await up(document.getElementById('c-piece').files[0]);
-        const verso = ptype.value === 'cni' ? await up(document.getElementById('c-verso').files[0]) : null;
+        const verso = ['cni', 'permis'].includes(ptype.value) ? await up(document.getElementById('c-verso').files[0]) : null;
         const selfie = await up(document.getElementById('c-selfie').files[0]);
         const photos = [];
         for (const f of Array.from(document.getElementById('c-photos').files).slice(0, 3)) photos.push(await up(f));
