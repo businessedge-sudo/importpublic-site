@@ -296,7 +296,7 @@ window.IP_MARCHANDS = function (ctx) {
         <label>Délai de mise à disposition</label><select name="delai">${[[2, 'Sous 2 h'], [24, 'Sous 24 h'], [48, 'Sous 48 h'], [72, 'Sous 3 jours']].map(([v, l]) => `<option value="${v}"${Number(o.delai_heures || 24) === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <label>Photos</label><input name="photos" type="file" accept="image/*" multiple>
         ${(o.images || []).length ? `<p class="discret">${o.images.length} photo(s) déjà en ligne. Ajoutez-en pour les remplacer.</p>` : ''}
-        <label class="case"><input type="checkbox" name="avant" ${o.mise_en_avant ? 'checked' : ''}> Mettre en avant sur l'accueil (formules Pro et Premium)</label>
+        <label class="case"><input type="checkbox" name="avant" ${o.mise_en_avant ? 'checked' : ''}> Afficher en tête de « Disponible tout de suite » (formules Pro et Premium)</label>
         <label>Statut</label><select name="statut">${[['active', 'En vente'], ['epuisee', 'Épuisé'], ['brouillon', 'Brouillon (caché)'], ['archivee', 'Archivé']].map(([v, l]) => `<option value="${v}"${o.statut === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <div class="boutons" style="margin-top:12px"><button class="btn">Enregistrer</button><button type="button" class="btn btn-lien" id="art-annuler">Annuler</button></div></form>`;
       f.scrollIntoView({ behavior: 'smooth' });
@@ -417,7 +417,7 @@ window.IP_MARCHANDS = function (ctx) {
           ${g.a_jour ? '' : ' · <span class="badge badge-ko">Articles masqués : renouvelez</span>'}</p>
         <div class="grille-ev">${(g.formules || []).map((f) => `<div class="carte formule"><b>${esc(f.nom)}</b><p class="formule-prix">${fcfa(f.prix)} <small>/ mois</small></p>
           <ul class="liste-avantages"><li>${f.max_articles ? 'Jusqu\'à ' + f.max_articles + ' articles' : 'Articles illimités'}</li>
-          <li>${f.mises_en_avant ? f.mises_en_avant + ' articles mis en avant sur l\'accueil' : 'Pas de mise en avant'}</li></ul></div>`).join('')}</div>
+          <li>${f.mises_en_avant ? f.mises_en_avant + ' articles affichés en tête de « Disponible »' : 'Pas de mise en avant'}</li></ul></div>`).join('')}</div>
         <p class="aide">Pour payer ou changer de formule : réglez le montant sur ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">notre lien de paiement</a>` : 'notre lien de paiement'} en indiquant « Abonnement ${esc(nomM(m))} », puis envoyez-nous la référence dans la messagerie.</p></div>`
         : `<div class="carte"><p class="discret">Import Public garde l'argent de vos clients jusqu'à la clôture du groupage, puis vous le verse en retenant <b>${Number(m.taux_commission || 10)} % de votre marge</b> (prix de vente moins votre coût déclaré).</p></div>`}
       <div class="carte"><h2>Détail des ventes</h2>${g.ventes.length ? `<table class="tableau"><thead><tr><th>Vente</th><th>Montant</th>${groupeur ? '<th>Commission</th>' : ''}<th>Pour vous</th><th>Statut</th></tr></thead><tbody>
