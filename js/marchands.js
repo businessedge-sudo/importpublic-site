@@ -101,26 +101,19 @@ window.IP_MARCHANDS = function (ctx) {
       ${refusee ? `<div class="alerte alerte-alerte">Votre précédente demande n'a pas été validée : ${esc(refusee.motif_refus || '')}. Vous pouvez en refaire une.</div>` : ''}
       <div class="deux-colonnes"><div class="colonne">
       <div class="carte"><h2>Comment ça marche</h2>
-        <ul class="liste-avantages">
-          <li><b>Paiement sécurisé</b> : vos clients paient Import Public, qui vous reverse l'argent (à la clôture du groupage, ou dès que le client a reçu son article). Vos clients achètent en confiance.</li>
-          <li><b>Vendeur</b> : 1 mois gratuit, puis un abonnement à partir de 2 000 F par mois, sans commission. Le paiement en espèces à la livraison reste possible.</li>
-          <li><b>Groupeur</b> : inscription gratuite, Import Public retient 10 % de votre marge seulement quand vous vendez.</li>
-          <li><b>Nous gérons le service client</b> : suivi des commandes, notifications à chaque étape, litiges.</li>
-          <li><b>Votre boutique a son propre lien</b> à partager, et vous voyez vos commandes, vos clients et vos chiffres.</li>
-          <li><b>Vendeur</b> : vous vendez des articles disponibles au Togo. <b>Groupeur</b> : vous lancez des achats groupés depuis la Chine.</li>
-        </ul>
+        <ul class="liste-avantages" id="cand-explic"></ul>
         <p class="discret">Votre pièce d'identité sert uniquement à vérifier qui vous êtes. Elle n'est jamais montrée aux clients.</p></div>
       </div><div class="colonne">
       <form class="carte" id="form-cand">
         <label>Je veux</label>
-        <div class="choix-type"><label><input type="radio" name="type" value="vendeur" checked> Vendre mes articles</label>
-          <label><input type="radio" name="type" value="groupeur"> Lancer des groupages</label></div>
-        <label for="c-nom">Nom de votre boutique ou activité</label><input id="c-nom" required maxlength="60" placeholder="Ex. : Élégance Store">
-        <label for="c-cat">Ce que vous vendez</label><input id="c-cat" maxlength="80" placeholder="Ex. : sacs et chaussures, électronique, cosmétiques…">
+        <div class="choix-type"><label><input type="radio" name="type" value="vendeur" checked><span>Vendre mes articles<small>Boutique en ligne pour vos produits disponibles au Togo</small></span></label>
+          <label><input type="radio" name="type" value="groupeur"><span>Lancer des groupages<small>Achats groupés depuis la Chine pour vos clients</small></span></label></div>
+        <label for="c-nom" id="l-nom">Nom de votre boutique</label><input id="c-nom" required maxlength="60">
+        <label for="c-cat" id="l-cat">Ce que vous vendez</label><input id="c-cat" maxlength="80">
         <label for="c-desc">Présentation (facultatif)</label><textarea id="c-desc" rows="3" maxlength="600"></textarea>
         <div class="rangee"><div><label for="c-ville">Ville</label><input id="c-ville" required value="${esc(p.region && /lom/i.test(p.region) ? 'Lomé' : '')}" placeholder="Lomé"></div>
-          <div><label for="c-tel">WhatsApp de la boutique</label><input id="c-tel" type="tel" required value="${esc(p.telephone || '')}"></div></div>
-        <label for="c-adr">Adresse ou quartier de la boutique</label><input id="c-adr" maxlength="160" placeholder="Ex. : Adidogomé, près du marché">
+          <div><label for="c-tel" id="l-tel">WhatsApp de la boutique</label><input id="c-tel" type="tel" required value="${esc(p.telephone || '')}"></div></div>
+        <label for="c-adr" id="l-adr">Adresse ou quartier de la boutique</label><input id="c-adr" maxlength="160" placeholder="Ex. : Adidogomé, près du marché">
         <h3>Où vous verser votre argent</h3>
         <label for="c-lien">Votre lien de paiement (facultatif)</label><input id="c-lien" type="text" inputmode="url" placeholder="https://… (SasPay, Monniz…)">
         <div class="rangee"><div><label for="c-tm">Numéro T-Money</label><input id="c-tm" type="tel"></div>
@@ -131,9 +124,38 @@ window.IP_MARCHANDS = function (ctx) {
         <label for="c-piece" id="l-piece">Photo du recto de la carte</label><input id="c-piece" type="file" accept="image/*" required>
         <div id="z-verso"><label for="c-verso">Photo du verso de la carte</label><input id="c-verso" type="file" accept="image/*"></div>
         <label for="c-selfie">Photo de vous tenant votre pièce</label><input id="c-selfie" type="file" accept="image/*" capture="user" required>
-        <label for="c-photos">Photos de votre boutique ou de vos articles (3 maximum)</label><input id="c-photos" type="file" accept="image/*" multiple>
+        <label for="c-photos" id="l-photos">Photos de votre boutique ou de vos articles (3 maximum)</label><input id="c-photos" type="file" accept="image/*" multiple>
         <button class="btn btn-large" style="margin-top:14px">Envoyer ma demande</button>
       </form></div></div>`;
+    // Textes adaptés au choix : vendeur (boutique) ou groupeur (achats groupés)
+    const EXPLIC = {
+      vendeur: [
+        '<b>Votre boutique en ligne</b>, avec son propre lien à partager sur vos statuts et dans vos groupes.',
+        '<b>Paiement sécurisé</b> : vos clients paient Import Public, qui vous reverse tout dès qu\'ils ont reçu leur article. Ils achètent en confiance.',
+        '<b>Paiement en espèces à la livraison</b> possible si vous l\'acceptez.',
+        '<b>1 mois gratuit</b>, puis un abonnement à partir de 2 000 F par mois, <b>sans commission</b> sur vos ventes.',
+        '<b>Nous gérons le service client</b> : suivi des commandes, messages à chaque étape, litiges.',
+        'Vous suivez vos commandes, vos clients et vos gains depuis votre espace.'],
+      groupeur: [
+        '<b>Vous lancez vos achats groupés</b> depuis la Chine : produit, prix, quota, date de clôture. Import Public vérifie et publie.',
+        '<b>Paiement sécurisé</b> : vos clients paient Import Public, qui vous reverse l\'argent à la clôture du groupage, pour payer le fournisseur.',
+        '<b>Inscription gratuite</b> : Import Public retient 10 % de votre marge (prix de vente moins votre coût), seulement quand vous vendez.',
+        '<b>Jauge, suivi des colis et messages aux clients</b> à chaque étape : plus de listes à tenir à la main.',
+        '<b>Nous gérons le service client</b> et les points de retrait.',
+        'Votre page a son propre lien à partager avec vos clients.']
+    };
+    const majType = () => {
+      const t = document.querySelector('input[name=type]:checked').value;
+      document.getElementById('cand-explic').innerHTML = EXPLIC[t].map((x) => `<li>${x}</li>`).join('');
+      document.getElementById('l-nom').textContent = t === 'groupeur' ? 'Nom de votre activité de groupage' : 'Nom de votre boutique';
+      document.getElementById('c-nom').placeholder = t === 'groupeur' ? 'Ex. : Kossi Import' : 'Ex. : Élégance Store';
+      document.getElementById('l-cat').textContent = t === 'groupeur' ? 'Les produits que vous groupez' : 'Ce que vous vendez';
+      document.getElementById('l-adr').textContent = t === 'groupeur' ? 'Votre adresse ou quartier' : 'Adresse ou quartier de la boutique';
+      document.getElementById('l-tel').textContent = t === 'groupeur' ? 'Votre WhatsApp' : 'WhatsApp de la boutique';
+      document.getElementById('l-photos').textContent = t === 'groupeur' ? 'Captures de vos précédents groupages ou de votre groupe WhatsApp (3 maximum)' : 'Photos de votre boutique ou de vos articles (3 maximum)';
+      document.getElementById('c-cat').placeholder = t === 'groupeur' ? 'Ex. : électronique, accessoires auto, mode…' : 'Ex. : pagnes et couture, savons, sacs, cosmétiques…';
+    };
+    document.querySelectorAll('input[name=type]').forEach((x) => x.addEventListener('change', majType)); majType();
     const ptype = document.getElementById('c-ptype');
     const majPiece = () => {
       const cni = ['cni', 'permis'].includes(ptype.value);
