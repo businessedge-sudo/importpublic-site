@@ -20,9 +20,11 @@ window.IP_MARCHANDS = function (ctx) {
     return cacheMarchands[id];
   }
   const nomM = (m) => (m && (m.nom_marchand || m.nom)) || '';
-  const badgeM = (m) => m.verification === 'nouveau' ? '<span class="badge badge-info">Nouveau vendeur</span>' : m.verification === 'verifie'
-    ? '<span class="badge badge-ok" title="Boutique visitée par Import Public">✓ Vendeur vérifié</span>'
-    : '<span class="badge badge-info" title="Identité vérifiée par Import Public">Vendeur identifié</span>';
+  const badgeM = (m) => m.verification === 'verifie'
+    ? '<span class="badge badge-verifie" title="Boutique visitée par Import Public">✓ Vendeur vérifié</span>'
+    : m.verification === 'identifie'
+      ? '<span class="badge badge-identifie" title="Pièce d\'identité vérifiée par Import Public">🪪 Vendeur identifié</span>'
+      : '<span class="badge badge-nouveau">Nouveau vendeur</span>';
   const lienBoutique = (m) => `${cfg.urlSite}/#/boutique/${m.slug}`;
 
   // Encadré « Vendu par … » sur les pages article / campagne
