@@ -126,11 +126,22 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="rangee"><div><label for="c-tm">ou numéro T-Money</label><input id="c-tm" type="tel"></div>
           <div><label for="c-fl">numéro Flooz</label><input id="c-fl" type="tel"></div></div>
         <h3>Vérification</h3>
-        <label for="c-piece">Photo de votre pièce d'identité</label><input id="c-piece" type="file" accept="image/*" required>
+        <label for="c-ptype">Type de pièce</label>
+        <select id="c-ptype" required><option value="cni">Carte nationale d'identité (recto et verso)</option><option value="passeport">Passeport (page avec la photo)</option><option value="electeur">Carte d'électeur (face avec la photo)</option></select>
+        <label for="c-piece" id="l-piece">Photo du recto de la carte</label><input id="c-piece" type="file" accept="image/*" required>
+        <div id="z-verso"><label for="c-verso">Photo du verso de la carte</label><input id="c-verso" type="file" accept="image/*"></div>
         <label for="c-selfie">Photo de vous tenant votre pièce</label><input id="c-selfie" type="file" accept="image/*" capture="user" required>
         <label for="c-photos">Photos de votre boutique ou de vos articles (3 maximum)</label><input id="c-photos" type="file" accept="image/*" multiple>
         <button class="btn btn-large" style="margin-top:14px">Envoyer ma demande</button>
       </form></div></div>`;
+    const ptype = document.getElementById('c-ptype');
+    const majPiece = () => {
+      const cni = ptype.value === 'cni';
+      document.getElementById('z-verso').hidden = !cni;
+      document.getElementById('c-verso').required = cni;
+      document.getElementById('l-piece').textContent = { cni: 'Photo du recto de la carte', passeport: 'Photo de la page du passeport avec votre photo', electeur: 'Photo de la face de la carte avec votre photo' }[ptype.value];
+    };
+    ptype.addEventListener('change', majPiece); majPiece();
     document.getElementById('form-cand').addEventListener('submit', (ev) => {
       ev.preventDefault();
       const v = (id) => document.getElementById(id).value.trim();
@@ -144,6 +155,7 @@ window.IP_MARCHANDS = function (ctx) {
           return x.chemin;
         };
         const piece = await up(document.getElementById('c-piece').files[0]);
+        const verso = ptype.value === 'cni' ? await up(document.getElementById('c-verso').files[0]) : null;
         const selfie = await up(document.getElementById('c-selfie').files[0]);
         const photos = [];
         for (const f of Array.from(document.getElementById('c-photos').files).slice(0, 3)) photos.push(await up(f));
@@ -153,7 +165,7 @@ window.IP_MARCHANDS = function (ctx) {
           type: ev.target.querySelector('input[name=type]:checked').value, nom_boutique: v('c-nom'), categorie: v('c-cat') || null,
           description: v('c-desc') || null, ville: v('c-ville'), adresse: v('c-adr') || null, telephone: normTel(v('c-tel'), 'TG'),
           lien_paiement: lien || null, numero_tmoney: v('c-tm') ? normTel(v('c-tm'), 'TG') : null, numero_flooz: v('c-fl') ? normTel(v('c-fl'), 'TG') : null,
-          piece_path: piece, selfie_path: selfie, photos
+          piece_type: ptype.value, piece_path: piece, piece_verso_path: verso, selfie_path: selfie, photos
         });
         if (error) { toast(msgErreur(error), 'ko'); return; }
         toast('Demande envoyée ! Nous vous répondons dans votre messagerie.');
