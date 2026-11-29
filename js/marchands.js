@@ -1,0 +1,461 @@
+// Import Public : vendeurs et groupeurs indépendants
+//  - #/vendre            : candidature (vendeur ou groupeur)
+//  - #/espace-vendeur    : tableau de bord du marchand (commandes, articles, campagnes, clients, fiche)
+//  - #/boutique/<slug>   : boutique publique d'un marchand
+// Le client paie directement le marchand (son lien ou ses numéros). Toutes les règles sont dans la base.
+window.IP_MARCHANDS = function (ctx) {
+  const { sb, cfg, fcfa, date, esc, waLien, badge, msgErreur, toast, occupe, compresserImage, urlImageCampagne, normTel, lib } = window.IA;
+  const { etat, vue } = ctx;
+  const I = window.ICO;
+
+  // ---------- Données partagées ----------
+  const cacheMarchands = {};
+  async function marchandDe(id) {
+    if (!id) return null;
+    if (!(id in cacheMarchands)) {
+      const { data } = await sb.from('groupeurs').select('id,nom,nom_marchand,type,slug,verification,ville,whatsapp,lien_paiement_general,numero_marchand_tmoney,numero_marchand_flooz,paiement_reception,statut')
+        .eq('id', id).maybeSingle();
+      cacheMarchands[id] = data && data.type !== 'plateforme' ? data : null;
+    }
+    return cacheMarchands[id];
+  }
+  const nomM = (m) => (m && (m.nom_marchand || m.nom)) || '';
+  const badgeM = (m) => m.verification === 'verifie'
+    ? '<span class="badge badge-ok" title="Boutique visitée par Import Public">✓ Vendeur vérifié</span>'
+    : '<span class="badge badge-info" title="Identité vérifiée par Import Public">Vendeur identifié</span>';
+  const lienBoutique = (m) => `${cfg.urlSite}/#/boutique/${m.slug}`;
+
+  // Encadré « Vendu par … » sur les pages article / campagne
+  async function blocVendeur(groupeurId) {
+    const m = await marchandDe(groupeurId);
+    if (!m) return '';
+    return `<a class="vendu-par" href="#/boutique/${esc(m.slug)}">${I.boutique || I.colis}<span>Vendu par <b>${esc(nomM(m))}</b> ${badgeM(m)}<small>${esc(m.ville || '')} · voir la boutique</small></span>${I.fleche}</a>`;
+  }
+
+  // Bloc de paiement quand l'argent va directement au marchand
+  function blocPaiementMarchand(m, montant, texteWa) {
+    const lien = (m.lien_paiement_general || '').trim();
+    const nums = [m.numero_marchand_tmoney && ['T-Money', m.numero_marchand_tmoney], m.numero_marchand_flooz && ['Flooz', m.numero_marchand_flooz]].filter(Boolean);
+    return `<div class="paiement-lien paiement-marchand">
+        <p class="pm-ordre">Vous payez directement <b>${esc(nomM(m))}</b>, ${m.verification === 'verifie' ? 'vendeur vérifié' : 'vendeur identifié'} sur Import Public.</p>
+        <div class="montant-saisir"><span>Montant à payer</span><b>${fcfa(montant)}</b>
+          <button type="button" class="btn btn-second btn-petit" data-copier-montant="${Number(montant) || 0}">Copier le montant</button></div>
+        ${lien ? `<a class="btn btn-large btn-ok" href="${esc(lien)}" target="_blank" rel="noopener">📱 Payer ${fcfa(montant)} par Mobile Money</a>` : ''}
+        ${nums.length ? `<div class="pm-numeros">${nums.map(([o, n]) => `<div><span>${o}</span><b>${esc(n)}</b></div>`).join('')}</div>` : ''}
+        ${m.paiement_reception ? '<p class="aide"><b>Ce vendeur accepte aussi le paiement à la réception du produit.</b></p>' : ''}
+        ${m.whatsapp ? `<a class="btn btn-second" href="${esc(waLien(m.whatsapp, texteWa || ''))}" target="_blank" rel="noopener">${I.whatsapp || ''} Écrire au vendeur sur WhatsApp</a>` : ''}
+        <p class="aide">Après le paiement, envoyez-nous la référence de la transaction ci-dessous : le vendeur valide votre paiement et vous êtes prévenu.</p>
+      </div>`;
+  }
+
+  async function chargerMesMarchands() {
+    if (!etat.session) { etat.mesMarchands = []; return []; }
+    const { data } = await sb.rpc('mes_marchands');
+    etat.mesMarchands = data || [];
+    return etat.mesMarchands;
+  }
+  const voit = (code) => (etat.fonctions || []).includes(code);
+
+  // Cartes ajoutées sur la page « Mon compte »
+  function cartesCompte() {
+    let h = '';
+    for (const m of etat.mesMarchands || []) {
+      h += `<a class="carte carte-ac" href="#/espace-vendeur/${m.id}"><span class="carte-ac-ico">${I.colis}</span>
+        <div><b>${m.type === 'groupeur' ? 'Mon espace groupeur' : 'Mon espace vendeur'}</b><span>${esc(nomM(m))} · commandes, clients, paiements</span></div>${I.fleche}</a>`;
+    }
+    if (voit('marchands') && !(etat.mesMarchands || []).length) {
+      h += `<a class="carte carte-ac" href="#/vendre"><span class="carte-ac-ico">${I.colis}</span>
+        <div><b>Vendre sur Import Public</b><span>Ouvrez votre boutique ou lancez vos groupages, nous gérons le service client</span></div>${I.fleche}</a>`;
+    }
+    return h;
+  }
+
+  async function envoyerFichier(fichier, dossier) {
+    const blob = await compresserImage(fichier, 1400, 0.82);
+    const type = blob.type || 'image/jpeg';
+    const ext = { 'image/png': 'png', 'image/webp': 'webp' }[type] || 'jpg';
+    const chemin = `${dossier}/${Date.now()}-${Math.random().toString(36).slice(2, 7)}.${ext}`;
+    return { chemin, blob, type };
+  }
+
+  // ==================================================================
+  // #/vendre : candidature
+  // ==================================================================
+  async function vueVendre() {
+    if (!etat.session) { location.hash = '#/compte?apres=' + encodeURIComponent('#/vendre'); return; }
+    if (!voit('marchands')) { vue.innerHTML = '<div class="carte vide">Bientôt disponible.</div>'; return; }
+    const [{ data: cands }] = await Promise.all([
+      sb.from('candidatures_marchand').select('*').eq('user_id', etat.session.user.id).order('cree_le', { ascending: false }),
+      chargerMesMarchands()]);
+    if ((etat.mesMarchands || []).length) { location.hash = '#/espace-vendeur/' + etat.mesMarchands[0].id; return; }
+    const enCours = (cands || []).find((c) => c.statut === 'en_attente');
+    const refusee = (cands || []).find((c) => c.statut === 'refusee');
+    if (enCours) {
+      vue.innerHTML = `<h1>Vendre sur Import Public</h1>
+        <div class="carte"><h2>Demande en cours d'examen</h2>
+        <p>Nous avons bien reçu votre demande pour <b>${esc(enCours.nom_boutique)}</b> (${enCours.type === 'groupeur' ? 'groupeur' : 'vendeur'}) le ${esc(date(enCours.cree_le))}.</p>
+        <p class="discret">Notre équipe vérifie vos informations et vous répond dans votre messagerie, en général sous 48 h.</p></div>`;
+      return;
+    }
+    const p = etat.profil || {};
+    vue.innerHTML = `
+      <h1>Vendre sur Import Public</h1>
+      ${refusee ? `<div class="alerte alerte-alerte">Votre précédente demande n'a pas été validée : ${esc(refusee.motif_refus || '')}. Vous pouvez en refaire une.</div>` : ''}
+      <div class="deux-colonnes"><div class="colonne">
+      <div class="carte"><h2>Comment ça marche</h2>
+        <ul class="liste-avantages">
+          <li><b>Vos clients vous paient directement</b>, sur votre lien de paiement ou vos numéros Mobile Money. Nous ne gardons pas votre argent.</li>
+          <li><b>Nous gérons le service client</b> : suivi des commandes, notifications à chaque étape, litiges.</li>
+          <li><b>Votre boutique a son propre lien</b> à partager, et vous voyez vos commandes, vos clients et vos chiffres.</li>
+          <li><b>Vendeur</b> : vous vendez des articles disponibles au Togo. <b>Groupeur</b> : vous lancez des achats groupés depuis la Chine.</li>
+        </ul>
+        <p class="discret">Votre pièce d'identité sert uniquement à vérifier qui vous êtes. Elle n'est jamais montrée aux clients.</p></div>
+      </div><div class="colonne">
+      <form class="carte" id="form-cand">
+        <label>Je veux</label>
+        <div class="choix-type"><label><input type="radio" name="type" value="vendeur" checked> Vendre mes articles</label>
+          <label><input type="radio" name="type" value="groupeur"> Lancer des groupages</label></div>
+        <label for="c-nom">Nom de votre boutique ou activité</label><input id="c-nom" required maxlength="60" placeholder="Ex. : Élégance Store">
+        <label for="c-cat">Ce que vous vendez</label><input id="c-cat" maxlength="80" placeholder="Ex. : sacs et chaussures, électronique, cosmétiques…">
+        <label for="c-desc">Présentation (facultatif)</label><textarea id="c-desc" rows="3" maxlength="600"></textarea>
+        <div class="rangee"><div><label for="c-ville">Ville</label><input id="c-ville" required value="${esc(p.region && /lom/i.test(p.region) ? 'Lomé' : '')}" placeholder="Lomé"></div>
+          <div><label for="c-tel">WhatsApp de la boutique</label><input id="c-tel" type="tel" required value="${esc(p.telephone || '')}"></div></div>
+        <label for="c-adr">Adresse ou quartier de la boutique</label><input id="c-adr" maxlength="160" placeholder="Ex. : Adidogomé, près du marché">
+        <h3>Comment vos clients vous paient</h3>
+        <label for="c-lien">Votre lien de paiement (recommandé)</label><input id="c-lien" type="text" inputmode="url" placeholder="https://… (SasPay, Monniz…)">
+        <div class="rangee"><div><label for="c-tm">ou numéro T-Money</label><input id="c-tm" type="tel"></div>
+          <div><label for="c-fl">numéro Flooz</label><input id="c-fl" type="tel"></div></div>
+        <h3>Vérification</h3>
+        <label for="c-piece">Photo de votre pièce d'identité</label><input id="c-piece" type="file" accept="image/*" required>
+        <label for="c-selfie">Photo de vous tenant votre pièce</label><input id="c-selfie" type="file" accept="image/*" capture="user" required>
+        <label for="c-photos">Photos de votre boutique ou de vos articles (3 maximum)</label><input id="c-photos" type="file" accept="image/*" multiple>
+        <button class="btn btn-large" style="margin-top:14px">Envoyer ma demande</button>
+      </form></div></div>`;
+    document.getElementById('form-cand').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const v = (id) => document.getElementById(id).value.trim();
+      if (!v('c-lien') && !v('c-tm') && !v('c-fl')) { toast('Indiquez un lien de paiement ou au moins un numéro Mobile Money', 'ko'); return; }
+      occupe(ev.target.querySelector('button'), async () => {
+        const uid = etat.session.user.id;
+        const up = async (f) => {
+          const x = await envoyerFichier(f, uid);
+          const r = await sb.storage.from('candidatures').upload(x.chemin, x.blob, { contentType: x.type });
+          if (r.error) throw r.error;
+          return x.chemin;
+        };
+        const piece = await up(document.getElementById('c-piece').files[0]);
+        const selfie = await up(document.getElementById('c-selfie').files[0]);
+        const photos = [];
+        for (const f of Array.from(document.getElementById('c-photos').files).slice(0, 3)) photos.push(await up(f));
+        let lien = v('c-lien');
+        if (lien && !/^https?:\/\//i.test(lien)) lien = 'https://' + lien;
+        const { error } = await sb.from('candidatures_marchand').insert({
+          type: ev.target.querySelector('input[name=type]:checked').value, nom_boutique: v('c-nom'), categorie: v('c-cat') || null,
+          description: v('c-desc') || null, ville: v('c-ville'), adresse: v('c-adr') || null, telephone: normTel(v('c-tel'), 'TG'),
+          lien_paiement: lien || null, numero_tmoney: v('c-tm') ? normTel(v('c-tm'), 'TG') : null, numero_flooz: v('c-fl') ? normTel(v('c-fl'), 'TG') : null,
+          piece_path: piece, selfie_path: selfie, photos
+        });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Demande envoyée ! Nous vous répondons dans votre messagerie.');
+        vueVendre();
+      });
+    });
+  }
+
+  // ==================================================================
+  // #/espace-vendeur/<id>/<onglet>
+  // ==================================================================
+  const ETAPES_GROUPAGE = [
+    ['fournisseur_paye', 'Fournisseur payé'], ['expedie_entrepot', 'Expédié vers l\'entrepôt en Chine'], ['recu_entrepot', 'Reçu à l\'entrepôt'],
+    ['depart', 'Départ (vol ou navire)'], ['arrive_port', 'Arrivé à Lomé'], ['dedouanement', 'Dédouanement terminé'], ['retire', 'Retiré, prêt à distribuer']];
+
+  async function vueEspace(id, params, morceaux) {
+    if (!etat.session) { location.hash = '#/compte'; return; }
+    const mes = await chargerMesMarchands();
+    if (!id) { if (mes.length) location.hash = '#/espace-vendeur/' + mes[0].id; else location.hash = '#/vendre'; return; }
+    const { data: e, error } = await sb.rpc('espace_marchand', { p_marchand: id });
+    if (error) { vue.innerHTML = `<div class="carte vide">${esc(msgErreur(error))}</div>`; return; }
+    const m = e.marchand;
+    const onglet = morceaux[2] || 'tableau';
+    const groupeur = m.type === 'groupeur';
+    const onglets = [['tableau', 'Tableau de bord'], ['commandes', 'Commandes'], groupeur ? ['campagnes', 'Mes groupages'] : ['articles', 'Mes articles'],
+      ['clients', 'Clients'], ['fiche', 'Ma boutique']];
+    const aTraiter = e.commandes.filter((c) => (c.type === 'article' && c.statut === 'nouvelle') || c.declare).length;
+    vue.innerHTML = `
+      <div class="ev-tete"><div><h1>${esc(nomM(m))}</h1><p class="discret">${groupeur ? 'Espace groupeur' : 'Espace vendeur'} · ${badgeM(m)}${m.statut === 'suspendu' ? ' <span class="badge badge-ko">Suspendu</span>' : ''}</p></div></div>
+      <div class="ev-onglets">${onglets.map(([k, l]) => `<a class="${k === onglet ? 'actif' : ''}" href="#/espace-vendeur/${id}/${k}">${l}${k === 'commandes' && aTraiter ? ` <span class="pastille">${aTraiter}</span>` : ''}</a>`).join('')}</div>
+      <div id="ev-zone"></div>`;
+    const zone = document.getElementById('ev-zone');
+    const recharger = () => vueEspace(id, params, morceaux);
+    if (onglet === 'tableau') tableau(zone, e, m);
+    else if (onglet === 'commandes') commandes(zone, e, m, recharger);
+    else if (onglet === 'articles') articles(zone, e, m, recharger);
+    else if (onglet === 'campagnes') campagnes(zone, e, m, recharger);
+    else if (onglet === 'clients') clients(zone, e);
+    else if (onglet === 'fiche') fiche(zone, m, recharger);
+  }
+
+  function tableau(zone, e, m) {
+    const s = e.stats;
+    const url = lienBoutique(m);
+    zone.innerHTML = `
+      <div class="tuiles">
+        <div class="tuile vert"><b>${fcfa(s.encaisse)}</b><span>Paiements validés</span></div>
+        <div class="tuile bleu"><b>${s.commandes}</b><span>Commandes</span></div>
+        <div class="tuile bleu"><b>${s.clients}</b><span>Clients</span></div>
+        <div class="tuile orange"><b>${m.type === 'groupeur' ? e.campagnes.filter((c) => c.statut !== 'brouillon').length : e.offres.filter((o) => o.statut === 'active').length}</b>
+          <span>${m.type === 'groupeur' ? 'Groupages publiés' : 'Articles en vente'}</span></div>
+      </div>
+      <div class="carte"><h2>Votre lien de boutique</h2>
+        <p class="discret">Partagez-le sur vos statuts et dans vos groupes : vos clients voient tous vos ${m.type === 'groupeur' ? 'groupages' : 'articles'} au même endroit.</p>
+        <div class="ls-url"><code>${esc(url)}</code><button type="button" class="btn btn-second btn-petit" id="ev-copier">Copier</button>
+          <a class="btn btn-ok btn-petit" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Découvrez ma boutique sur Import Public : ' + url)}">Partager sur WhatsApp</a></div></div>
+      <div class="carte"><h2>À savoir</h2><ul class="liste-avantages">
+        <li>Vos clients vous paient <b>directement</b>. Vérifiez chaque paiement sur votre compte avant de cliquer « Valider le paiement ».</li>
+        <li>Import Public envoie automatiquement les messages à vos clients à chaque étape et gère le service client.</li>
+        <li>Les questions sur vos produits vous sont transmises : répondez rapidement, c'est ce qui fait vendre.</li></ul></div>`;
+    document.getElementById('ev-copier').addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(url); toast('Lien copié'); } catch { prompt('Copiez le lien :', url); }
+    });
+  }
+
+  function commandes(zone, e, m, recharger) {
+    const liste = e.commandes;
+    if (!liste.length) { zone.innerHTML = '<div class="carte vide">Aucune commande pour l\'instant. Partagez votre lien de boutique !</div>'; return; }
+    zone.innerHTML = liste.map((c) => {
+      const actions = [];
+      if (c.type === 'article' && c.statut === 'nouvelle') actions.push(`<button class="btn btn-ok btn-petit" data-a="confirmer" data-id="${c.id}">Disponible : confirmer</button>`,
+        `<button class="btn btn-second btn-petit" data-a="indisponible" data-id="${c.id}">Indisponible</button>`);
+      const attendPaiement = (c.type === 'campagne' && c.statut === 'en_attente_paiement') || (c.type === 'article' && (['devis_envoye', 'acceptee'].includes(c.statut) || (c.statut === 'arrivee' && !c.paye)));
+      if (attendPaiement) actions.push(`<button class="btn btn-petit" data-a="payer" data-id="${c.id}" data-type="${c.type}" data-montant="${c.montant}" data-ref="${esc(c.declare || '')}">Valider le paiement</button>`);
+      if (c.type === 'article' && (c.statut === 'payee' || (m.paiement_reception && ['devis_envoye', 'acceptee'].includes(c.statut)))) actions.push(`<button class="btn btn-second btn-petit" data-a="pret" data-id="${c.id}">Article prêt</button>`);
+      if (c.type === 'article' && c.statut === 'arrivee') actions.push(`<button class="btn btn-ok btn-petit" data-a="livree" data-id="${c.id}">Remis au client</button>`);
+      return `<div class="carte ev-cmd">
+        <div class="ev-cmd-tete"><b>${esc(c.produit)}</b>${badge(c.statut)}</div>
+        <p class="discret">${c.quantite} pièce${c.quantite > 1 ? 's' : ''}${c.variante ? ' · ' + esc(typeof c.variante === 'string' ? c.variante : Object.values(c.variante || {}).join(', ')) : ''} · ${fcfa(c.montant)} · ${esc(date(c.date))}</p>
+        <p>${esc(c.client || 'Client')} · <a href="${esc(waLien(c.telephone || '', 'Bonjour ' + (c.client || '').split(' ')[0] + ', '))}" target="_blank" rel="noopener">${esc(c.telephone || '')}</a></p>
+        ${c.declare ? `<div class="alerte alerte-info">Le client a déclaré avoir payé · référence <b>${esc(c.declare)}</b>. Vérifiez sur votre compte puis validez.</div>` : ''}
+        ${c.paye ? `<p class="discret">Payé : ${fcfa(c.paye)}</p>` : ''}
+        <div class="boutons">${actions.join('')}</div></div>`;
+    }).join('');
+    zone.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.a;
+      if (a === 'payer') {
+        const ref = prompt(`Paiement de ${fcfa(b.dataset.montant)} reçu sur votre compte ?\n\nIndiquez la référence de la transaction (visible dans le SMS de paiement) :`, b.dataset.ref || '');
+        if (ref === null) return;
+        const rep = (prompt('Reçu comment ? Tapez T (T-Money), F (Flooz) ou E (espèces)', 'T') || '').trim().toUpperCase();
+        if (!rep) return;
+        occupe(b, async () => {
+          const operateur = rep.startsWith('F') ? 'flooz' : rep.startsWith('E') ? 'especes' : 'tmoney';
+          const { error } = await sb.rpc('approuver_paiement', {
+            p_commande: b.dataset.type === 'campagne' ? b.dataset.id : null, p_demande: b.dataset.type === 'article' ? b.dataset.id : null,
+            p_montant: Number(b.dataset.montant), p_operateur: operateur, p_reference: ref.trim() || null, p_numero: null });
+          if (error) { toast(msgErreur(error), 'ko'); return; }
+          toast('Paiement validé : le client est prévenu'); recharger();
+        });
+        return;
+      }
+      let motif = null;
+      if (a === 'indisponible') { motif = prompt('Motif (le client le verra) :', 'Article plus disponible pour le moment'); if (motif === null) return; }
+      if (a === 'livree' && !confirm('Confirmer que le client a bien reçu son article ?')) return;
+      occupe(b, async () => {
+        const { error } = await sb.rpc('marchand_traiter_demande', { p_demande: b.dataset.id, p_action: a, p_montant: null, p_motif: motif });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast({ confirmer: 'Commande confirmée : le client reçoit les instructions de paiement', indisponible: 'Commande annulée, le client est prévenu',
+          pret: 'Le client est prévenu que son article est prêt', livree: 'Commande terminée' }[a]);
+        recharger();
+      });
+    }));
+  }
+
+  // ---------- Articles (vendeurs) ----------
+  function articles(zone, e, m, recharger) {
+    zone.innerHTML = `<button class="btn" id="ev-nouvel">+ Ajouter un article</button>
+      <div id="ev-form"></div>
+      <div class="grille-ev">${e.offres.map((o) => `<div class="carte ev-art">
+        ${o.image ? `<img src="${esc(urlImageCampagne(o.image))}" alt="">` : ''}
+        <div><b>${esc(o.titre)}</b><p>${fcfa(o.prix)} · ${esc({ active: 'En vente', epuisee: 'Épuisé', brouillon: 'Brouillon', archivee: 'Archivé' }[o.statut] || o.statut)}</p>
+        <button class="btn btn-second btn-petit" data-modif="${o.id}">Modifier</button></div></div>`).join('') || '<div class="carte vide">Aucun article. Ajoutez votre premier article.</div>'}</div>`;
+    const ouvrir = async (oid) => {
+      const o = oid ? (await sb.from('offres').select('*').eq('id', oid).single()).data : { statut: 'active' };
+      const f = document.getElementById('ev-form');
+      f.innerHTML = `<form class="carte" id="form-art"><h2>${oid ? 'Modifier l\'article' : 'Nouvel article'}</h2>
+        <label>Nom de l'article</label><input name="titre" required maxlength="90" value="${esc(o.titre || '')}">
+        <label>Phrase d'accroche (facultatif)</label><input name="accroche" maxlength="120" value="${esc(o.accroche || '')}">
+        <div class="rangee"><div><label>Prix (F CFA)</label><input name="prix" type="number" min="100" required value="${esc(o.prix || '')}"></div>
+          <div><label>Catégorie</label><input name="categorie" maxlength="40" value="${esc(o.categorie || m.categorie || '')}"></div></div>
+        <label>Description</label><textarea name="description" rows="4">${esc(o.description || '')}</textarea>
+        <label>Délai de mise à disposition</label><select name="delai">${[[2, 'Sous 2 h'], [24, 'Sous 24 h'], [48, 'Sous 48 h'], [72, 'Sous 3 jours']].map(([v, l]) => `<option value="${v}"${Number(o.delai_heures || 24) === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <label>Photos</label><input name="photos" type="file" accept="image/*" multiple>
+        ${(o.images || []).length ? `<p class="discret">${o.images.length} photo(s) déjà en ligne. Ajoutez-en pour les remplacer.</p>` : ''}
+        <label>Statut</label><select name="statut">${[['active', 'En vente'], ['epuisee', 'Épuisé'], ['brouillon', 'Brouillon (caché)'], ['archivee', 'Archivé']].map(([v, l]) => `<option value="${v}"${o.statut === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
+        <div class="boutons" style="margin-top:12px"><button class="btn">Enregistrer</button><button type="button" class="btn btn-lien" id="art-annuler">Annuler</button></div></form>`;
+      f.scrollIntoView({ behavior: 'smooth' });
+      document.getElementById('art-annuler').addEventListener('click', () => { f.innerHTML = ''; });
+      document.getElementById('form-art').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const fd = ev.target;
+        occupe(fd.querySelector('button'), async () => {
+          let images = o.images || [];
+          const fichiers = Array.from(fd.photos.files).slice(0, 5);
+          if (fichiers.length) {
+            images = [];
+            for (const fi of fichiers) {
+              const x = await envoyerFichier(fi, `marchands/${etat.session.user.id}`);
+              const r = await sb.storage.from('campagnes').upload(x.chemin, x.blob, { contentType: x.type });
+              if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
+              images.push(x.chemin);
+            }
+          }
+          if (fd.statut.value === 'active' && !images.length) { toast('Ajoutez au moins une photo avant de mettre en vente', 'ko'); return; }
+          const ligne = { titre: fd.titre.value.trim(), accroche: fd.accroche.value.trim() || null, prix: Number(fd.prix.value), categorie: fd.categorie.value.trim() || null,
+            description: fd.description.value.trim() || null, delai_heures: Number(fd.delai.value), statut: fd.statut.value, images, image_url: images[0] || null };
+          const r = oid ? await sb.from('offres').update(ligne).eq('id', oid) : await sb.from('offres').insert({ ...ligne, groupeur_id: m.id });
+          if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
+          toast('Article enregistré'); recharger();
+        });
+      });
+    };
+    document.getElementById('ev-nouvel').addEventListener('click', () => ouvrir(null));
+    zone.querySelectorAll('[data-modif]').forEach((b) => b.addEventListener('click', () => ouvrir(b.dataset.modif)));
+  }
+
+  // ---------- Campagnes (groupeurs) ----------
+  function campagnes(zone, e, m, recharger) {
+    zone.innerHTML = `<button class="btn" id="ev-nouvelle">+ Proposer un groupage</button>
+      <p class="discret">Vous remplissez la fiche, Import Public la vérifie et la publie (en général sous 24 h). Ensuite le prix et le quota ne changent plus.</p>
+      <div id="ev-form"></div>
+      ${e.campagnes.map((c) => `<div class="carte ev-camp">
+        <div class="ev-cmd-tete"><b>${esc(c.titre)}</b>${c.statut === 'brouillon' ? '<span class="badge badge-alerte">En attente de validation</span>' : badge(c.statut)}</div>
+        <p class="discret">${fcfa(c.prix)} ${c.type_prix === 'TTC' ? 'tout compris' : 'hors taxes'} · quota ${c.quota} · ${c.reserve} réservé(s), ${c.paye} payé(s) · clôture ${esc(date(c.cloture))}</p>
+        <div class="boutons">${c.statut === 'brouillon' ? `<button class="btn btn-second btn-petit" data-modif="${c.id}">Modifier</button>` : `<a class="btn btn-second btn-petit" href="#/campagne/${c.id}">Voir la page</a>
+          <button class="btn btn-petit" data-etapes="${c.id}">Étapes du groupage</button>`}</div>
+        <div class="ev-etapes" id="et-${c.id}"></div></div>`).join('') || '<div class="carte vide">Aucun groupage. Proposez le premier !</div>'}`;
+    const ouvrir = async (cid) => {
+      const c = cid ? (await sb.from('campagnes').select('*').eq('id', cid).single()).data : { type_prix: 'HT', mode_transport: 'aerien' };
+      const local = (iso) => { if (!iso) return ''; const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+      const f = document.getElementById('ev-form');
+      f.innerHTML = `<form class="carte" id="form-camp"><h2>${cid ? 'Modifier le groupage' : 'Proposer un groupage'}</h2>
+        <label>Produit</label><input name="titre" required maxlength="100" value="${esc(c.titre || '')}">
+        <label>Description (caractéristiques, tailles, couleurs…)</label><textarea name="description" rows="4">${esc(c.description || '')}</textarea>
+        <div class="rangee"><div><label>Prix par pièce (F CFA)</label><input name="prix" type="number" min="100" required value="${esc(c.prix_unitaire || '')}"></div>
+          <div><label>Quota (pièces minimum)</label><input name="quota" type="number" min="1" required value="${esc(c.quota || '')}"></div></div>
+        <div class="rangee"><div><label>Type de prix</label><select name="tp"><option value="HT"${c.type_prix !== 'TTC' ? ' selected' : ''}>Hors taxes (douane à l'arrivée)</option><option value="TTC"${c.type_prix === 'TTC' ? ' selected' : ''}>Tout compris</option></select></div>
+          <div><label>Transport</label><select name="mode">${[['aerien', 'Aérien'], ['maritime', 'Maritime']].map(([v, l]) => `<option value="${v}"${c.mode_transport === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
+        <label>Date de clôture des commandes</label><input name="cloture" type="datetime-local" required value="${local(c.date_cloture)}">
+        <label>Photo du produit</label><input name="photo" type="file" accept="image/*" ${cid ? '' : 'required'}>
+        <div class="boutons" style="margin-top:12px"><button class="btn">${cid ? 'Enregistrer' : 'Envoyer pour validation'}</button><button type="button" class="btn btn-lien" id="c-annuler">Annuler</button></div></form>`;
+      f.scrollIntoView({ behavior: 'smooth' });
+      document.getElementById('c-annuler').addEventListener('click', () => { f.innerHTML = ''; });
+      document.getElementById('form-camp').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const fd = ev.target;
+        occupe(fd.querySelector('button'), async () => {
+          let image = c.image_url || null;
+          if (fd.photo.files[0]) {
+            const x = await envoyerFichier(fd.photo.files[0], `marchands/${etat.session.user.id}`);
+            const r = await sb.storage.from('campagnes').upload(x.chemin, x.blob, { contentType: x.type });
+            if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
+            image = x.chemin;
+          }
+          const ligne = { titre: fd.titre.value.trim(), description: fd.description.value.trim() || null, prix_unitaire: Number(fd.prix.value), quota: Number(fd.quota.value),
+            type_prix: fd.tp.value, mode_transport: fd.mode.value, date_cloture: new Date(fd.cloture.value).toISOString(), image_url: image, images: image ? [image] : [] };
+          const r = cid ? await sb.from('campagnes').update(ligne).eq('id', cid) : await sb.from('campagnes').insert({ ...ligne, groupeur_id: m.id, statut: 'brouillon' });
+          if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
+          toast(cid ? 'Groupage modifié' : 'Groupage envoyé : Import Public le vérifie et le publie'); recharger();
+        });
+      });
+    };
+    document.getElementById('ev-nouvelle').addEventListener('click', () => ouvrir(null));
+    zone.querySelectorAll('[data-modif]').forEach((b) => b.addEventListener('click', () => ouvrir(b.dataset.modif)));
+    zone.querySelectorAll('[data-etapes]').forEach((b) => b.addEventListener('click', async () => {
+      const cid = b.dataset.etapes;
+      const box = document.getElementById('et-' + cid);
+      const { data: faites } = await sb.from('operations_campagne').select('etape,fait_le').eq('campagne_id', cid);
+      const ok = Object.fromEntries((faites || []).map((x) => [x.etape, x]));
+      box.innerHTML = `<p class="discret">Cochez chaque étape quand elle est faite : vos clients sont prévenus automatiquement.</p>` +
+        ETAPES_GROUPAGE.map(([k, l]) => `<label class="ev-etape"><input type="checkbox" data-et="${k}" ${ok[k] ? 'checked disabled' : ''}> ${esc(l)}${ok[k] ? ' · ' + esc(date(ok[k].fait_le)) : ''}</label>`).join('');
+      box.querySelectorAll('[data-et]').forEach((x) => x.addEventListener('change', () => {
+        if (!confirm('Confirmer l\'étape « ' + ETAPES_GROUPAGE.find((y) => y[0] === x.dataset.et)[1] + ' » ? Les clients seront prévenus.')) { x.checked = false; return; }
+        occupe(x, async () => {
+          const { error } = await sb.from('operations_campagne').insert({ campagne_id: cid, etape: x.dataset.et });
+          if (error) { x.checked = false; toast(msgErreur(error), 'ko'); return; }
+          toast('Étape enregistrée'); x.disabled = true;
+        });
+      }));
+    }));
+  }
+
+  function clients(zone, e) {
+    const parClient = {};
+    for (const c of e.commandes) {
+      const k = c.client_id;
+      parClient[k] = parClient[k] || { nom: c.client, tel: c.telephone, n: 0, paye: 0, achats: [] };
+      parClient[k].n += 1; parClient[k].paye += Number(c.paye || 0); parClient[k].achats.push(c.produit);
+    }
+    const liste = Object.values(parClient).sort((a, b) => b.paye - a.paye);
+    zone.innerHTML = liste.length ? `<div class="carte"><table class="tableau"><thead><tr><th>Client</th><th>Téléphone</th><th>Commandes</th><th>Payé</th></tr></thead><tbody>
+      ${liste.map((c) => `<tr><td>${esc(c.nom || '')}<br><small class="discret">${esc([...new Set(c.achats)].slice(0, 2).join(', '))}</small></td>
+        <td><a href="${esc(waLien(c.tel || '', ''))}" target="_blank" rel="noopener">${esc(c.tel || '')}</a></td><td>${c.n}</td><td>${fcfa(c.paye)}</td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="carte vide">Vos clients apparaîtront ici dès leur première commande.</div>';
+  }
+
+  function fiche(zone, m, recharger) {
+    zone.innerHTML = `<form class="carte" id="form-fiche"><h2>Ma boutique</h2>
+      <label>Nom affiché</label><input name="nom" required value="${esc(nomM(m))}">
+      <label>Présentation</label><textarea name="description" rows="3">${esc(m.description || '')}</textarea>
+      <div class="rangee"><div><label>Ville</label><input name="ville" value="${esc(m.ville || '')}"></div><div><label>WhatsApp</label><input name="whatsapp" type="tel" value="${esc(m.whatsapp || '')}"></div></div>
+      <label>Adresse</label><input name="adresse" value="${esc(m.adresse || '')}">
+      <h3>Paiement</h3>
+      <label>Lien de paiement</label><input name="lien" value="${esc(m.lien_paiement_general || '')}" placeholder="https://…">
+      <div class="rangee"><div><label>T-Money</label><input name="tm" type="tel" value="${esc(m.numero_marchand_tmoney || '')}"></div><div><label>Flooz</label><input name="fl" type="tel" value="${esc(m.numero_marchand_flooz || '')}"></div></div>
+      ${m.type === 'vendeur' ? `<label class="case"><input type="checkbox" name="reception" ${m.paiement_reception ? 'checked' : ''}> J'accepte le paiement à la réception du produit</label>` : ''}
+      <button class="btn btn-large" style="margin-top:14px">Enregistrer</button></form>`;
+    document.getElementById('form-fiche').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      occupe(f.querySelector('button'), async () => {
+        let lien = f.lien.value.trim();
+        if (lien && !/^https?:\/\//i.test(lien)) lien = 'https://' + lien;
+        const { error } = await sb.from('groupeurs').update({
+          nom: f.nom.value.trim(), nom_marchand: f.nom.value.trim(), description: f.description.value.trim() || null, ville: f.ville.value.trim() || null,
+          whatsapp: f.whatsapp.value.trim() ? normTel(f.whatsapp.value, 'TG') : null, adresse: f.adresse.value.trim() || null, lien_paiement_general: lien || null,
+          numero_marchand_tmoney: f.tm.value.trim() || null, numero_marchand_flooz: f.fl.value.trim() || null,
+          ...(f.reception ? { paiement_reception: f.reception.checked } : {})
+        }).eq('id', m.id);
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        delete cacheMarchands[m.id];
+        toast('Boutique mise à jour'); recharger();
+      });
+    });
+  }
+
+  // ==================================================================
+  // #/boutique/<slug> : boutique publique
+  // ==================================================================
+  async function vueBoutique(slug) {
+    const { data: m } = await sb.from('groupeurs').select('*').eq('slug', slug || '').neq('type', 'plateforme').maybeSingle();
+    if (!m || m.statut !== 'actif') { vue.innerHTML = '<div class="carte vide">Cette boutique n\'existe pas ou n\'est plus active.</div>'; return; }
+    const [{ data: offres }, { data: camps }] = await Promise.all([
+      sb.from('offres').select('id,titre,prix,prix_reference,image_url,statut,accroche').eq('groupeur_id', m.id).in('statut', ['active', 'epuisee']).order('created_at', { ascending: false }),
+      sb.from('campagnes').select('id,titre,prix_unitaire,image_url,statut,quota,date_cloture,type_prix').eq('groupeur_id', m.id).neq('statut', 'brouillon').order('created_at', { ascending: false })]);
+    vue.innerHTML = `
+      <div class="carte boutique-tete">
+        <h1>${esc(nomM(m))}</h1>
+        <p>${badgeM(m)} ${m.ville ? '· ' + esc(m.ville) : ''}</p>
+        ${m.description ? `<p>${esc(m.description)}</p>` : ''}
+        <p class="discret">Les commandes, le suivi et le service client passent par Import Public. Vous payez directement ${esc(nomM(m))}.</p>
+      </div>
+      ${(camps || []).length ? `<h2>Achats groupés</h2><div class="grille-ev">${camps.map((c) => `<a class="carte ev-art" href="#/campagne/${c.id}">
+        ${c.image_url ? `<img src="${esc(urlImageCampagne(c.image_url))}" alt="">` : ''}<div><b>${esc(c.titre)}</b><p>${fcfa(c.prix_unitaire)} · ${esc(lib(c.statut))}</p></div></a>`).join('')}</div>` : ''}
+      ${(offres || []).length ? `<h2>Articles disponibles</h2><div class="grille-ev">${offres.map((o) => `<a class="carte ev-art" href="#/article/${o.id}">
+        ${o.image_url ? `<img src="${esc(urlImageCampagne(o.image_url))}" alt="">` : ''}<div><b>${esc(o.titre)}</b><p>${fcfa(o.prix)}${o.statut === 'epuisee' ? ' · Épuisé' : ''}</p></div></a>`).join('')}</div>` : ''}
+      ${!(camps || []).length && !(offres || []).length ? '<div class="carte vide">Cette boutique n\'a pas encore d\'article en ligne.</div>' : ''}`;
+  }
+
+  return {
+    routes: { vendre: vueVendre, 'espace-vendeur': vueEspace, boutique: vueBoutique },
+    onglets: { vendre: 'compte', 'espace-vendeur': 'compte', boutique: 'disponible' },
+    chargerMesMarchands, cartesCompte, marchandDe, blocVendeur, blocPaiementMarchand
+  };
+};

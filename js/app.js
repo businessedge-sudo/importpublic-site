@@ -98,7 +98,7 @@
   async function chargerProfil() {
     etat.profil = null;
     etat.ac = null;
-    if (!etat.session) return;
+    if (!etat.session) { etat.mesMarchands = []; await chargerFonctions(); return; }
     const uid = etat.session.user.id;
     const [p, a] = await Promise.all([
       sb.from('profils').select('*').eq('id', uid).maybeSingle(),
@@ -106,6 +106,13 @@
     ]);
     etat.profil = p.data;
     etat.ac = a.data || null;
+    await Promise.all([chargerFonctions(), marchands.chargerMesMarchands()]);
+  }
+
+  // Fonctionnalités ouvertes pour ce visiteur (cachées, en test pour l'admin et les testeurs, ou ouvertes à tous)
+  async function chargerFonctions() {
+    const { data } = await sb.rpc('mes_fonctionnalites');
+    etat.fonctions = data || [];
   }
 
   async function chargerPoints() {
@@ -117,7 +124,7 @@
   }
 
   async function chargerGroupeur() {
-    const { data } = await sb.from('groupeurs').select('*').order('created_at').limit(1).maybeSingle();
+    const { data } = await sb.from('groupeurs').select('*').eq('type', 'plateforme').order('created_at').limit(1).maybeSingle();
     etat.groupeur = data;
     const wa = document.getElementById('wa-flottant');
     if (data && data.whatsapp) {
@@ -179,7 +186,7 @@
     const params = new URLSearchParams(qs || '');
     const onglet = { '': 'campagnes', campagne: 'campagnes', disponible: 'disponible', article: 'disponible', 'sur-mesure': 'sur-mesure', demande: 'colis',
                      commande: 'colis', colis: 'colis', compte: 'compte', reinitialiser: 'compte',
-                     ambassadeur: 'compte', ac: 'compte', messages: 'messages', document: 'messages', avis: 'colis', suivi: 'colis' }[morceaux[0] || ''];
+                     ambassadeur: 'compte', ac: 'compte', messages: 'messages', document: 'messages', avis: 'colis', suivi: 'colis', ...marchands.onglets, ...envois.onglets }[morceaux[0] || ''];
     document.querySelectorAll('.nav-bas a, .nav-haut a').forEach((a) => a.classList.toggle('actif', a.dataset.onglet === onglet));
     // Bouton WhatsApp flottant sur toutes les pages (sauf la messagerie, qui a sa propre zone de saisie)
     const avecWa = !!(etat.groupeur && etat.groupeur.whatsapp) && morceaux[0] !== 'messages';
@@ -191,7 +198,7 @@
       '': vueAccueil, campagne: vueCampagne, commande: vueCommande, 'sur-mesure': vueSurMesure,
       disponible: vueDisponible, article: vueArticle,
       demande: vueDemande, colis: vueColis, compte: vueCompte, reinitialiser: vueReinitialiser, messages: vueMessages,
-      document: vueDocument, avis: vueAvis, suivi: vueSuivi, ...espaceAC.routes
+      document: vueDocument, avis: vueAvis, suivi: vueSuivi, ...espaceAC.routes, ...marchands.routes, ...envois.routes
     };
     const f = routes[morceaux[0] || ''] || vueAccueil;
     vue.innerHTML = '<div class="chargement">Chargement…</div>';
@@ -407,6 +414,7 @@
       deja = r.data || [];
     }
     const points = await chargerPoints();
+    insererVendeur(c.groupeur_id);
     const ouverte = c.statut === 'ouverte' && new Date(c.date_cloture) > new Date();
     const avecVariantes = (c.variantes || []).length > 0;
 
@@ -577,6 +585,7 @@
       vue.innerHTML = `<div class="carte vide"><p>Cet article n'est plus disponible.</p><a class="btn" href="#/disponible">Voir les autres articles</a></div>`; return;
     }
     const points = await chargerPoints();
+    insererVendeur(o.groupeur_id);
     const dispo = o.statut === 'active';
     const e = economie(o);
     const g = etat.groupeur || {};
@@ -823,6 +832,23 @@
   // Lien fixe s'il correspond au montant (1 pièce), sinon lien « montant au choix » où le client saisit le montant
   function blocPaiement(o) {
     if (o.enVerification) return blocPaiementBase(o);
+    // Article ou groupage d'un vendeur indépendant : le client paie directement le vendeur
+    if (o.marchand) {
+      etat.detailsPaiement = o.details || '';
+      setTimeout(() => brancherPaiement({ commandeId: o.commandeId, demandeId: o.demandeId, apres: o.apres }), 0);
+      return marchands.blocPaiementMarchand(o.marchand, o.montant, texteWaPaiement(o.montant)) + `<div class="paiement" id="bloc-paiement">
+        <h2>Déjà payé ?</h2>
+        <p class="aide" style="margin-top:0">Envoyez la référence reçue par SMS : le vendeur valide votre paiement et vous recevez votre reçu.</p>
+        <form id="form-paiement">
+          <label for="op">Payé avec</label>
+          <select id="op" required><option value="tmoney">T-Money</option><option value="flooz">Flooz (Moov Money)</option><option value="monniz">Lien de paiement du vendeur</option></select>
+          <label for="ref">Référence de la transaction</label>
+          <input id="ref" required minlength="4" autocomplete="off">
+          <label for="num">Numéro qui a payé</label>
+          <input id="num" type="tel" inputmode="tel" value="${esc(etat.profil && etat.profil.telephone || '')}">
+          <button class="btn btn-large" style="margin-top:14px">J'ai payé, envoyer la référence</button>
+        </form></div>`;
+    }
     const g = etat.groupeur || {};
     if (g.paiement_en_ligne) return blocPaiementBase(o);
     // Lien de paiement fixe : une pièce d'une campagne, ou devis avec son propre lien
@@ -1059,6 +1085,19 @@
   // ------------------------------------------------------------------
   // Une commande sur campagne : paiement + suivi
   // ------------------------------------------------------------------
+  // Encadré « Vendu par … » ajouté en haut de la page dès qu'elle est affichée
+  function insererVendeur(groupeurId) {
+    marchands.blocVendeur(groupeurId).then((h) => {
+      if (!h) return;
+      let essais = 0;
+      const t = setInterval(() => {
+        const z = vue.querySelector('.colonne');
+        if (z && !vue.querySelector('.vendu-par')) { z.insertAdjacentHTML('afterbegin', h); clearInterval(t); }
+        if (++essais > 40) clearInterval(t);
+      }, 50);
+    });
+  }
+
   async function vueCommande(id) {
     if (!exigerCompte()) return;
     const { data: o, error } = await sb.from('commandes')
@@ -1066,6 +1105,7 @@
     if (error) throw error;
     if (!o) { vue.innerHTML = '<div class="carte vide">Commande introuvable.</div>'; return; }
     const c = o.campagnes;
+    const mch = await marchands.marchandDe(c && c.groupeur_id);
     const [{ data: paiements }, { data: historique }, colisHtml, points, docsHtml] = await Promise.all([
       sb.from('paiements').select('*').eq('commande_id', id).order('created_at', { ascending: false }),
       sb.from('statuts_expedition').select('statut,created_at').eq('campagne_id', c.id).order('created_at'),
@@ -1091,7 +1131,7 @@
           <button class="btn btn-ko" id="refuser-cmd">Ce n'est pas ma commande</button></div>`;
     } else if (o.statut === 'en_attente_paiement') {
       corps = (rejete && !enVerif ? `<div class="alerte alerte-ko">Le paiement avec la référence ${esc(rejete.reference_externe)} n'a pas été retrouvé. Vérifiez la référence ou contactez-nous.</div>` : '')
-        + blocPaiement({ commandeId: o.id, montant: o.montant_total, enVerification: enVerif, enLigne, apres: router, details: detailsArticle(c && c.titre, o.quantite, o.variante), lienPaiement: c && c.lien_paiement, quantite: o.quantite });
+        + blocPaiement({ commandeId: o.id, montant: o.montant_total, enVerification: enVerif, enLigne, apres: router, details: detailsArticle(c && c.titre, o.quantite, o.variante), lienPaiement: c && c.lien_paiement, quantite: o.quantite, marchand: mch });
     } else if (o.statut === 'a_rembourser') {
       corps = `<div class="alerte alerte-ko">La campagne n'a pas atteint son quota. Vous allez être remboursé de ${fcfa(o.montant_total)}.</div>`;
     } else if (o.statut === 'remboursee') {
@@ -1292,6 +1332,7 @@
     const { data: d, error } = await sb.from('demandes').select('*').eq('id', id).maybeSingle();
     if (error) throw error;
     if (!d) { vue.innerHTML = '<div class="carte vide">Demande introuvable.</div>'; return; }
+    const mch = await marchands.marchandDe(d.groupeur_id);
     const [{ data: historique }, { data: paiements }, photoUrl, colisHtml, docsHtml] = await Promise.all([
       sb.from('historique_demandes').select('statut,created_at').eq('demande_id', id).order('created_at'),
       sb.from('paiements').select('*').eq('demande_id', id).order('created_at', { ascending: false }),
@@ -1322,7 +1363,7 @@
         <p class="aide-commande">Une question avant d'accepter ? <a href="#/messages">Écrivez-nous</a>.</p>`;
     } else if (d.statut === 'acceptee') {
       action = (rejete && !enVerif ? `<div class="alerte alerte-ko">Le paiement avec la référence ${esc(rejete.reference_externe)} n'a pas été retrouvé.</div>` : '')
-        + blocPaiement({ demandeId: d.id, montant: d.montant_devis, enVerification: enVerif, enLigne, apres: router, details: detailsArticle(d.description, d.quantite), lienPaiement: d.lien_paiement });
+        + blocPaiement({ demandeId: d.id, montant: d.montant_devis, enVerification: enVerif, enLigne, apres: router, details: detailsArticle(d.description, d.quantite), lienPaiement: d.lien_paiement, marchand: mch });
     } else if (d.statut === 'arrivee' && colisHtml) {
       action = '';
     } else if (d.statut === 'arrivee') {
@@ -1719,6 +1760,8 @@
         <div class="carte reference-client"><span>Votre référence client</span><b>${esc(p.reference || '-')}</b>
           <small>Communiquez-la à un ambassadeur ou à notre équipe pour être retrouvé rapidement.</small></div>
         ${carteEquipe}
+        ${marchands.cartesCompte()}
+        ${envois.carteCompte()}
         ${carteAC}
         <div data-zone-notifs id="zone-alertes"></div>
         </div><div class="colonne">
@@ -1884,6 +1927,10 @@
       });
     });
   }
+
+  // Vendeurs / groupeurs (marchands.js) et envoi de colis (envois.js)
+  const marchands = window.IP_MARCHANDS({ etat, vue });
+  const envois = window.IP_ENVOIS({ etat, vue });
 
   // Espace Ambassadeur Commercial (fichier ambassadeur.js)
   const espaceAC = window.IP_AC({
