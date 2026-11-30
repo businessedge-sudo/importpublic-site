@@ -302,6 +302,7 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="rangee"><div><label>Prix (F CFA)</label><input name="prix" type="number" min="100" required value="${esc(o.prix || '')}"></div>
           <div><label>Catégorie</label><input name="categorie" maxlength="40" value="${esc(o.categorie || m.categorie || '')}"></div></div>
         <label>Description</label><textarea name="description" rows="4">${esc(o.description || '')}</textarea>
+        <label>Taille du colis (pour le transport vers les autres villes)</label><select name="taille">${[['petit', 'Petit (tient dans un sac à dos)'], ['moyen', 'Moyen (carton moyen)'], ['grand', 'Grand (gros carton)']].map(([v, l]) => `<option value="${v}"${(o.taille || 'petit') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <label>Délai de mise à disposition</label><select name="delai">${[[2, 'Sous 2 h'], [24, 'Sous 24 h'], [48, 'Sous 48 h'], [72, 'Sous 3 jours']].map(([v, l]) => `<option value="${v}"${Number(o.delai_heures || 24) === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <label>Photos</label><input name="photos" type="file" accept="image/*" multiple>
         ${(o.images || []).length ? `<p class="discret">${o.images.length} photo(s) déjà en ligne. Ajoutez-en pour les remplacer.</p>` : ''}
@@ -327,7 +328,7 @@ window.IP_MARCHANDS = function (ctx) {
           }
           if (fd.statut.value === 'active' && !images.length) { toast('Ajoutez au moins une photo avant de mettre en vente', 'ko'); return; }
           const ligne = { titre: fd.titre.value.trim(), accroche: fd.accroche.value.trim() || null, prix: Number(fd.prix.value), categorie: fd.categorie.value.trim() || null,
-            description: fd.description.value.trim() || null, delai_heures: Number(fd.delai.value), statut: fd.statut.value, images, image_url: images[0] || null, mise_en_avant: fd.avant.checked };
+            description: fd.description.value.trim() || null, delai_heures: Number(fd.delai.value), taille: fd.taille.value, statut: fd.statut.value, images, image_url: images[0] || null, mise_en_avant: fd.avant.checked };
           const r = oid ? await sb.from('offres').update(ligne).eq('id', oid) : await sb.from('offres').insert({ ...ligne, groupeur_id: m.id });
           if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
           toast('Article enregistré'); recharger();
@@ -362,6 +363,7 @@ window.IP_MARCHANDS = function (ctx) {
         <p class="aide">Import Public retient ${Number(m.taux_commission || 10)} % de votre marge (prix de vente moins ce coût). Joignez si possible la capture de la commande fournisseur dans la description.</p>
         <div class="rangee"><div><label>Type de prix</label><select name="tp"><option value="HT"${c.type_prix !== 'TTC' ? ' selected' : ''}>Hors taxes (douane à l'arrivée)</option><option value="TTC"${c.type_prix === 'TTC' ? ' selected' : ''}>Tout compris</option></select></div>
           <div><label>Transport</label><select name="mode">${[['aerien', 'Aérien'], ['maritime', 'Maritime']].map(([v, l]) => `<option value="${v}"${c.mode_transport === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
+        <label>Taille du colis par pièce (pour le transport vers les autres villes)</label><select name="taille">${[['petit', 'Petit (tient dans un sac à dos)'], ['moyen', 'Moyen (carton moyen)'], ['grand', 'Grand (gros carton)']].map(([v, l]) => `<option value="${v}"${(c.taille || 'petit') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <label>Date de clôture des commandes</label><input name="cloture" type="datetime-local" required value="${local(c.date_cloture)}">
         <label>Photo du produit</label><input name="photo" type="file" accept="image/*" ${cid ? '' : 'required'}>
         <div class="boutons" style="margin-top:12px"><button class="btn">${cid ? 'Enregistrer' : 'Envoyer pour validation'}</button><button type="button" class="btn btn-lien" id="c-annuler">Annuler</button></div></form>`;
@@ -380,7 +382,7 @@ window.IP_MARCHANDS = function (ctx) {
           }
           if (Number(fd.cout.value) >= Number(fd.prix.value)) { toast('Le coût doit être inférieur au prix de vente', 'ko'); return; }
           const ligne = { titre: fd.titre.value.trim(), description: fd.description.value.trim() || null, prix_unitaire: Number(fd.prix.value), quota: Number(fd.quota.value), cout_unitaire: Number(fd.cout.value),
-            type_prix: fd.tp.value, mode_transport: fd.mode.value, date_cloture: new Date(fd.cloture.value).toISOString(), image_url: image, images: image ? [image] : [] };
+            type_prix: fd.tp.value, mode_transport: fd.mode.value, taille: fd.taille.value, date_cloture: new Date(fd.cloture.value).toISOString(), image_url: image, images: image ? [image] : [] };
           const r = cid ? await sb.from('campagnes').update(ligne).eq('id', cid) : await sb.from('campagnes').insert({ ...ligne, groupeur_id: m.id, statut: 'brouillon' });
           if (r.error) { toast(msgErreur(r.error), 'ko'); return; }
           toast(cid ? 'Groupage modifié' : 'Groupage envoyé : Import Public le vérifie et le publie'); recharger();

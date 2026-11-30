@@ -115,6 +115,19 @@
     etat.fonctions = data || [];
   }
 
+  // Transport entre villes : prix selon la grille (zone × taille), 0 si même ville, null si pas encore desservi
+  const cacheTransport = {};
+  async function prixTransport(depart, arrivee, taille, qte) {
+    const k = [depart, arrivee, taille, qte].join('|');
+    if (!(k in cacheTransport)) {
+      const { data, error } = await sb.rpc('f_frais_transport', { p_depart: depart || 'Lomé', p_arrivee: arrivee || 'Lomé', p_taille: taille || 'petit', p_qte: qte || 1 });
+      cacheTransport[k] = error ? null : data;
+    }
+    return cacheTransport[k];
+  }
+  const memeVille = (a, b) => String(a || 'Lomé').trim().toLowerCase() === String(b || 'Lomé').trim().toLowerCase();
+  const villePoint = (id) => (((etat.points || []).find((p) => p.id === id) || {}).ville) || 'Lomé';
+
   async function chargerPoints() {
     if (etat.points) return etat.points;
     const { data } = await sb.from('points_retrait').select('id,nom,ville,region,adresse,horaires,principal')
@@ -586,6 +599,7 @@
     }
     const points = await chargerPoints();
     insererVendeur(o.groupeur_id);
+    { const mv = await marchands.marchandDe(o.groupeur_id); etat.villeArticle = (mv && mv.ville) || 'Lomé'; }
     const dispo = o.statut === 'active';
     const e = economie(o);
     const g = etat.groupeur || {};
@@ -610,7 +624,7 @@
             <div><span>Prix constaté ailleurs à Lomé</span><b>${fcfa(e.ref)}</b></div>
             <div><span>Prix Import Public</span><b>${fcfa(o.prix)}</b></div>
             <div class="encart-total"><span>Vous économisez</span><b>${fcfa(e.eco)} (-${e.pct} %)</b></div></div>` : ''}
-        <div class="encart-rapide">${I.camion}<div><b>Prêt sous ${delaiTexte(o.delai_heures)} après paiement</b><span>Livraison chez vous ou retrait au point de retrait, avec votre code personnel.</span></div></div>
+        <div class="encart-rapide">${I.camion}<div><b>Expédié depuis ${esc(etat.villeArticle || 'Lomé')} · prêt sous ${delaiTexte(o.delai_heures)} après paiement</b><span>Retrait dans le point de votre choix, partout au Togo où nous sommes présents, avec votre code personnel. Vous pouvez aussi envoyer une personne de confiance avec ce code.</span></div></div>
       </div>
       ${dispo ? `<div class="carte" id="form-article">
         <h2>Commander</h2>
@@ -619,7 +633,7 @@
           <input id="qte" type="number" inputmode="numeric" min="1" max="50" value="1"><button type="button" data-d="1" aria-label="Plus">+</button></div>
         ${points.length > 1 ? `<label for="point">Point de retrait</label>
           <select id="point">${points.map((p) => `<option value="${p.id}">${esc(p.nom)}${p.ville ? ' · ' + esc(p.ville) : ''}</option>`).join('')}</select>
-          <p class="aide">Vous préférez être livré ? Dites-le-nous après la commande : les frais dépendent de votre quartier.</p>` : ''}
+          <p class="aide" id="transport-art"></p>` : ''}
         <label for="precision">Une précision ? <small class="discret">(facultatif)</small></label>
         <input id="precision" maxlength="300" placeholder="Couleur, taille, livraison souhaitée…">
         <div class="total"><span>Total</span><b id="total">${fcfa(o.prix)}</b></div>
@@ -649,9 +663,22 @@
     if (!zone) return;
     const qte = zone.querySelector('#qte');
     const lireQ = () => Math.min(50, Math.max(1, parseInt(qte.value, 10) || 1));
-    const majTotal = () => { zone.querySelector('#total').textContent = fcfa(lireQ() * o.prix); };
+    const selPoint = zone.querySelector('#point');
+    const majTotal = async () => {
+      const q = lireQ();
+      const dest = villePoint(selPoint ? selPoint.value : null);
+      const dep = etat.villeArticle || 'Lomé';
+      const tr = memeVille(dest, dep) ? 0 : await prixTransport(dep, dest, o.taille, q);
+      const info = zone.querySelector('#transport-art');
+      if (info) info.innerHTML = memeVille(dest, dep) ? `Retrait à ${esc(dest)} : pas de frais de transport.`
+        : tr == null ? `<b>La livraison vers ${esc(dest)} n'est pas encore disponible.</b> Choisissez un point à ${esc(dep)}.`
+        : `Transport ${esc(dep)} → ${esc(dest)} par le réseau Import Public : <b>${fcfa(tr)}</b>, inclus dans le total. Paiement à l'avance obligatoire entre deux villes.`;
+      zone.querySelector('#total').textContent = fcfa(q * o.prix + (tr || 0));
+    };
     zone.querySelectorAll('.quantite button').forEach((b) => b.addEventListener('click', () => { qte.value = Math.min(50, Math.max(1, lireQ() + Number(b.dataset.d))); majTotal(); }));
     qte.addEventListener('input', majTotal);
+    if (selPoint) selPoint.addEventListener('change', majTotal);
+    majTotal();
     document.getElementById('btn-commander-article').addEventListener('click', (ev) => {
       if (!exigerCompte()) return;
       const p = zone.querySelector('#point');
@@ -681,18 +708,31 @@
       <div class="quantite"><button type="button" data-d="-1" aria-label="Moins">−</button>
         <input id="qte" type="number" inputmode="numeric" min="1" value="1"><button type="button" data-d="1" aria-label="Plus">+</button></div>
       ${points.length > 1 ? `<label for="point">Point de retrait</label>
-        <select id="point">${points.map((p) => `<option value="${p.id}">${esc(p.nom)}${p.ville ? ' · ' + esc(p.ville) : ''}</option>`).join('')}</select>`
+        <select id="point">${points.map((p) => `<option value="${p.id}">${esc(p.nom)}${p.ville ? ' · ' + esc(p.ville) : ''}</option>`).join('')}</select>
+        <p class="aide" id="transport-camp"></p>`
         : points.length === 1 ? `<p class="aide" style="margin-top:10px">Retrait : <b>${esc(points[0].nom)}</b></p>` : ''}
       <div class="total"><span>Total à payer</span><b id="total">${fcfa(c.prix_unitaire)}</b></div>
       <p class="aide" style="margin:2px 0 0">${c.type_prix === 'TTC' ? 'Tout compris : transport et douane inclus.' : `Hors taxes. ${c.frais_douane_unitaire ? `Frais de douane : ${fcfa(c.frais_douane_unitaire)} par unité, à régler au retrait.` : 'Frais de douane communiqués à l\'arrivée du colis.'}`} Livraison à domicile possible, selon votre quartier.</p>`;
   }
   function brancherChamps(zone, c) {
     const qte = zone.querySelector('#qte');
-    const majTotal = () => { zone.querySelector('#total').textContent = fcfa(Math.max(1, parseInt(qte.value, 10) || 1) * c.prix_unitaire); };
+    const selPoint = zone.querySelector('#point');
+    const majTotal = async () => {
+      const q = Math.max(1, parseInt(qte.value, 10) || 1);
+      zone.querySelector('#total').textContent = fcfa(q * c.prix_unitaire);
+      const info = zone.querySelector('#transport-camp');
+      if (!info || !selPoint) return;
+      const dest = villePoint(selPoint.value);
+      const tr = memeVille(dest, 'Lomé') ? 0 : await prixTransport('Lomé', dest, c.taille, q);
+      info.innerHTML = memeVille(dest, 'Lomé') ? 'Le colis arrive à Lomé : retrait au point choisi, ou par une personne de confiance avec votre code.'
+        : `Le colis arrive à Lomé puis est acheminé à ${esc(dest)} par le réseau Import Public. Transport : <b>${tr == null ? 'communiqué à l\'arrivée' : fcfa(tr)}</b>, à régler au retrait.`;
+    };
     zone.querySelectorAll('.quantite button').forEach((b) => b.addEventListener('click', () => {
       qte.value = Math.max(1, (parseInt(qte.value, 10) || 1) + Number(b.dataset.d)); majTotal();
     }));
     qte.addEventListener('input', majTotal);
+    if (selPoint) selPoint.addEventListener('change', majTotal);
+    majTotal();
     zone.querySelectorAll('.choix-variante').forEach((g) => g.querySelectorAll('.option').forEach((b) =>
       b.addEventListener('click', () => g.querySelectorAll('.option').forEach((x) => x.classList.toggle('actif', x === b)))));
   }
