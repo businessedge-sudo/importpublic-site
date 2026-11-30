@@ -288,7 +288,13 @@
           <span class="cta-texte"><b>Vous ne trouvez pas ce que vous cherchez ?</b>
             <span>Dites-nous ce que vous voulez : un téléphone, des chaussures, une machine, des pièces… Nous le trouvons en Chine pour vous et vous envoyons notre meilleur prix.</span></span>
           <span class="btn cta-btn">Faire ma demande${I.fleche}</span>
-        </a>`
+        </a>
+        ${(etat.fonctions || []).includes('marchands') ? `<a class="cta-sur-mesure cta-vendre" href="#/vendre">
+          <span class="cta-ico">${I.colis}</span>
+          <span class="cta-texte"><b>Vous vendez ou organisez des groupages ?</b>
+            <span>Ouvrez votre boutique sur Import Public : paiement sécurisé, service client et livraison partout au Togo. Inscription gratuite.</span></span>
+          <span class="btn cta-btn">Vendre sur Import Public${I.fleche}</span>
+        </a>` : ''}`
         : `<div class="carte vide"><p><b>Aucune commande groupée ouverte pour le moment.</b></p>
            <p>Vous cherchez un produit précis ? Faites une demande sur mesure.</p>
            <a class="btn" href="#/sur-mesure">Demander un produit</a></div>`}
@@ -1890,6 +1896,7 @@
       document.getElementById('form-inscription').hidden = b.dataset.t !== 'inscription';
       document.getElementById('message-compte').innerHTML = '';
     }));
+    if (params.get('inscription')) { const bi = document.querySelector('.onglets button[data-t=inscription]'); if (bi) bi.click(); }
 
     const retirer = document.getElementById('retirer-invitation');
     if (retirer) retirer.addEventListener('click', () => {

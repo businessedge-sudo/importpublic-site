@@ -82,8 +82,28 @@ window.IP_MARCHANDS = function (ctx) {
   // #/vendre : candidature
   // ==================================================================
   async function vueVendre() {
-    if (!etat.session) { location.hash = '#/compte?apres=' + encodeURIComponent('#/vendre'); return; }
     if (!voit('marchands')) { vue.innerHTML = '<div class="carte vide">Bientôt disponible.</div>'; return; }
+    if (!etat.session) {
+      // Page de présentation pour les visiteurs : on crée d'abord son compte client, puis on revient ici
+      vue.innerHTML = `<h1>Vendez sur Import Public</h1>
+        <div class="deux-colonnes"><div class="colonne">
+          <div class="carte"><h2>Vous vendez des articles ?</h2><ul class="liste-avantages">
+            <li><b>Votre boutique en ligne</b>, avec son propre lien à partager.</li>
+            <li><b>Paiement sécurisé</b> : vos clients paient Import Public, qui vous reverse tout dès qu'ils ont reçu leur article.</li>
+            <li><b>1 mois gratuit</b>, puis à partir de 2 000 F par mois, sans commission.</li>
+            <li><b>Livraison partout au Togo</b> par notre réseau de points de retrait.</li></ul></div>
+          <div class="carte"><h2>Vous organisez des groupages ?</h2><ul class="liste-avantages">
+            <li><b>Inscription gratuite</b> : 10 % de votre marge, seulement quand vous vendez.</li>
+            <li><b>Jauge, paiements, suivi des colis et messages aux clients</b> automatiques : plus de listes à la main.</li>
+            <li><b>Nous gérons le service client</b> et les points de retrait.</li></ul></div>
+        </div><div class="colonne"><div class="carte">
+          <h2>Commencer en 2 minutes</h2>
+          <p>Créez d'abord votre compte Import Public (gratuit), puis remplissez le formulaire vendeur ou groupeur. Aucune pièce d'identité n'est demandée pour s'inscrire.</p>
+          <a class="btn btn-large" href="#/compte?inscription=1&retour=${encodeURIComponent('/vendre')}">Créer mon compte</a>
+          <a class="btn btn-second" style="margin-top:8px" href="#/compte?retour=${encodeURIComponent('/vendre')}">J'ai déjà un compte</a>
+        </div></div></div>`;
+      return;
+    }
     const [{ data: cands }] = await Promise.all([
       sb.from('candidatures_marchand').select('*').eq('user_id', etat.session.user.id).order('cree_le', { ascending: false }),
       chargerMesMarchands()]);

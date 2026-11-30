@@ -36,7 +36,7 @@ window.IP_ENVOIS = function (ctx) {
 
   async function vueEnvoyer() {
     if (!voit()) { vue.innerHTML = '<div class="carte vide">Bientôt disponible.</div>'; return; }
-    if (!etat.session) { location.hash = '#/compte?apres=' + encodeURIComponent('#/envoyer'); return; }
+    if (!etat.session) { location.hash = '#/compte?retour=' + encodeURIComponent('/envoyer'); return; }
     const [{ data: points }, { data: villes }, { data: params }] = await Promise.all([
       sb.from('points_retrait').select('id,nom,ville,adresse,horaires,collecte').eq('actif', true).order('ville').order('nom'),
       sb.from('villes_colis').select('nom,zone').eq('actif', true).order('zone').order('nom'),
