@@ -197,7 +197,7 @@
     const [chemin, qs] = brut.split('?');
     const morceaux = chemin.split('/').filter(Boolean);
     const params = new URLSearchParams(qs || '');
-    const onglet = { '': 'campagnes', campagne: 'campagnes', disponible: 'disponible', article: 'disponible', 'sur-mesure': 'sur-mesure', demande: 'colis',
+    const onglet = { '': 'disponible', groupages: 'campagnes', campagne: 'campagnes', disponible: 'disponible', article: 'disponible', 'sur-mesure': 'sur-mesure', demande: 'colis',
                      commande: 'colis', colis: 'colis', compte: 'compte', reinitialiser: 'compte',
                      ambassadeur: 'compte', ac: 'compte', messages: 'messages', document: 'messages', avis: 'colis', suivi: 'colis', ...marchands.onglets, ...envois.onglets }[morceaux[0] || ''];
     document.querySelectorAll('.nav-bas a, .nav-haut a').forEach((a) => a.classList.toggle('actif', a.dataset.onglet === onglet));
@@ -208,7 +208,7 @@
     window.scrollTo(0, 0);
 
     const routes = {
-      '': vueAccueil, campagne: vueCampagne, commande: vueCommande, 'sur-mesure': vueSurMesure,
+      '': vueDisponible, groupages: vueAccueil, campagne: vueCampagne, commande: vueCommande, 'sur-mesure': vueSurMesure,
       disponible: vueDisponible, article: vueArticle,
       demande: vueDemande, colis: vueColis, compte: vueCompte, reinitialiser: vueReinitialiser, messages: vueMessages,
       document: vueDocument, avis: vueAvis, suivi: vueSuivi, ...espaceAC.routes, ...marchands.routes, ...envois.routes
@@ -269,15 +269,10 @@
         </div>
       </section>
 
-      ${lome.length ? `<div class="titre-section titre-lome">
-          <h2><span class="ico-titre lome">${I.camion}</span>Disponible tout de suite</h2>
-          <a class="lien-tout" href="#/disponible">Tout voir${I.fleche}</a>
-        </div>
-        <p class="sous-titre-lome">Déjà à Lomé : commandez aujourd'hui, recevez ${(() => { const h = lome.map((o) => o.delai_heures || 48); const mi = Math.min(...h), ma = Math.max(...h); return mi === ma ? 'sous ' + delaiTexte(mi) : `en ${mi} à ${ma} h selon l'article`; })()} chez vous ou au point de retrait.</p>
-        <div class="liste-campagnes liste-lome" id="grille-lome">${lome.map(carteArticle).join('')}</div>` : ''}
+      <a class="bandeau-dispo" href="#/">Vous voulez un article tout de suite ? <b>Voir les articles disponibles au Togo</b>${window.ICO.fleche}</a>
 
       <div class="titre-section" id="offres">
-        <h2><span class="ico-titre flamme">${I.flamme}</span>Nos offres en cours</h2>
+        <h2><span class="ico-titre flamme">${I.flamme}</span>Commandes groupées depuis la Chine</h2>
         <span class="discret">${ouvertes.length} commande${ouvertes.length > 1 ? 's' : ''} groupée${ouvertes.length > 1 ? 's' : ''}</span>
       </div>
       <div class="recherche-mobile"><span>${I.loupe}</span><input id="recherche-mobile" type="search" placeholder="Rechercher un produit…" aria-label="Rechercher un produit"></div>
@@ -438,7 +433,7 @@
     const avecVariantes = (c.variantes || []).length > 0;
 
     vue.innerHTML = `
-      <a class="retour" href="#/">← Campagnes</a>
+      <a class="retour" href="#/groupages">← Commandes groupées</a>
       <div class="deux-colonnes">
       <div class="colonne">
       <div class="carte" style="padding:0;overflow:hidden">
@@ -577,11 +572,24 @@
     vue.innerHTML = `
       <section class="intro intro-lome">
         <h1>Disponible tout de suite</h1>
-        <p>Des articles déjà à Lomé, sélectionnés chez nos fournisseurs. Pas d'attente de bateau ni d'avion : commandez aujourd'hui, recevez sous 24 à 72 h selon l'article, chez vous ou au point de retrait.</p>
+        <p>Des articles déjà au Togo, vendus par nos boutiques et par Import Public. Pas d'attente de bateau ni d'avion : le délai est indiqué sur chaque article, retrait au point de votre choix ou livraison. Paiement sécurisé : votre argent n'est versé au vendeur qu'une fois l'article reçu.</p>
+        <p style="display:none">t de retrait.</p>
       </section>
       ${cats.length > 1 ? `<div class="filtres filtres-lome"><button class="actif" data-cat="">Tout</button>${cats.map((c) => `<button data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
       ${articles.length ? `<div class="liste-campagnes" id="grille-dispo">${articles.map((o) => carteArticle(o).replace('<article class="campagne carte-lome"', `<article class="campagne carte-lome" data-cat="${esc(o.categorie || '')}"`)).join('')}</div>`
-        : `<div class="carte vide"><p><b>Aucun article disponible pour le moment.</b></p><p>Revenez bientôt, ou découvrez nos commandes groupées.</p><a class="btn" href="#/">Voir les offres</a></div>`}
+        : `<div class="carte vide"><p><b>Aucun article disponible pour le moment.</b></p><p>Revenez bientôt, ou découvrez nos commandes groupées.</p><a class="btn" href="#/groupages">Voir les commandes groupées</a></div>`}
+      <a class="cta-sur-mesure" href="#/groupages">
+        <span class="cta-ico">${I.avion || I.colis}</span>
+        <span class="cta-texte"><b>Commander depuis la Chine, moins cher</b>
+          <span>Rejoignez une commande groupée : plus nous sommes nombreux, plus le prix baisse. Livraison en quelques semaines.</span></span>
+        <span class="btn cta-btn">Voir les commandes groupées${I.fleche}</span>
+      </a>
+      ${(etat.fonctions || []).includes('marchands') ? `<a class="cta-sur-mesure cta-vendre" href="#/vendre">
+        <span class="cta-ico">${I.colis}</span>
+        <span class="cta-texte"><b>Vous vendez des articles ?</b>
+          <span>Ouvrez votre boutique en ligne sur Import Public : 1 mois gratuit, paiement sécurisé, service client et livraison partout au Togo.</span></span>
+        <span class="btn cta-btn">Ouvrir ma boutique${I.fleche}</span>
+      </a>` : ''}
       <section class="bloc-etapes">
         <h2><span class="ico-titre fusee">${I.fusee}</span>Comment ça marche ?</h2>
         <ol class="etapes">
@@ -1562,7 +1570,7 @@
             <div style="flex:1;min-width:0"><div class="ligne-titre">${esc(o.campagnes.titre)}</div>
               <small>${o.quantite} unité(s)${txtVariante(o.variante) ? ' · ' + esc(txtVariante(o.variante)) : ''} · ${fcfa(o.montant_total)}</small></div>
             ${misAJour(o) ? '<span class="pastille-maj">Mis à jour</span>' : ''}${badge(statutAffiche(o))}</a>`).join('')
-          : '<p class="discret">Aucune commande pour le moment. <a href="#/">Voir les campagnes</a></p>'}
+          : '<p class="discret">Aucune commande pour le moment. <a href="#/groupages">Voir les commandes groupées</a></p>'}
       </div>
       <div class="carte"><h2>Sur mesure et disponible tout de suite</h2>
         ${de.data.length ? de.data.map((d) => `
@@ -1765,7 +1773,7 @@
         const { error: e } = await sb.rpc('donner_avis', { p_colis: colisId, p_note: note, p_commentaire: document.getElementById('avis-txt').value });
         if (e) { toast(msgErreur(e), 'ko'); return; }
         vue.innerHTML = `<div class="carte vide"><span class="dm-cube grand">${window.ICO.coche}</span><h1>Merci pour votre avis !</h1>
-          <p>Votre retour compte beaucoup pour nous. À bientôt sur Import Public !</p><a class="btn" href="#/">Voir les campagnes</a></div>`;
+          <p>Votre retour compte beaucoup pour nous. À bientôt sur Import Public !</p><a class="btn" href="#/">Voir les articles</a></div>`;
       });
     });
   }
