@@ -322,9 +322,12 @@ window.IP_MARCHANDS = function (ctx) {
         ${mb.membres.map((x) => `<tr><td>${esc(x.nom || '')}<br><small class="discret">${esc(x.email || '')}${x.whatsapp ? ' · ' + esc(x.whatsapp) : ''}</small></td>
           <td>${esc(ROLES[x.role] || x.role)}</td><td>${esc(nomPays(x.pays))}${x.zone ? `<br><small class="discret">${esc(x.zone)}</small>` : ''}</td>
           <td>${x.code_lien ? `<button class="btn btn-second btn-petit" data-copier-rep="${esc(lienRep(m.slug, x.code_lien))}">Copier son lien</button>` : ''}</td>
-          ${gerer ? `<td>${x.role === 'proprietaire' ? '' : `<button class="btn btn-lien btn-petit" data-retirer="${x.user_id}">Retirer</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>
+          ${gerer ? `<td>${x.role === 'proprietaire' ? '' : `<button class="btn btn-lien btn-petit" data-retirer="${x.user_id}">Retirer</button>`}</td>` : ''}</tr>`).join('')}
+        ${(mb.invitations || []).map((i) => `<tr><td>${esc(i.email)}<br><small class="discret">en attente : doit créer son compte avec cet e-mail</small></td><td>${esc(ROLES[i.role] || i.role)}</td>
+          <td>${esc(nomPays(i.pays))}</td><td><button class="btn btn-second btn-petit" data-msg-inv="${esc(i.email)}">Copier le message</button></td>
+          ${gerer ? `<td><button class="btn btn-lien btn-petit" data-annuler-inv="${i.id}">Annuler</button></td>` : ''}</tr>`).join('')}</tbody></table></div></div>
       ${gerer ? `<form class="carte" id="form-membre"><h2>Ajouter ou modifier un membre</h2>
-        <p class="discret">La personne doit d'abord créer son compte sur Import Public avec cet e-mail. Pour modifier un membre, saisissez à nouveau son e-mail.</p>
+        <p class="discret">Si la personne n'a pas encore de compte, elle obtient son accès dès qu'elle s'inscrit avec cet e-mail. Pour modifier un membre, saisissez à nouveau son e-mail.</p>
         <div class="rangee"><div><label>E-mail du compte</label><input name="email" type="email" required></div>
           <div><label>Rôle</label><select name="role"><option value="representant">Représentant</option><option value="gestionnaire">Gestionnaire / secrétaire</option>
             ${!etat.rolesMarchand || !etat.rolesMarchand[m.id] ? '<option value="proprietaire">Propriétaire</option>' : ''}</select></div></div>
@@ -338,6 +341,11 @@ window.IP_MARCHANDS = function (ctx) {
         <button class="btn btn-second" style="margin-top:12px">Enregistrer</button></form>`;
     brancherVentes(m.id, recharger);
     zone.querySelectorAll('[data-copier-rep]').forEach((b) => b.addEventListener('click', () => copier(b.dataset.copierRep)));
+    zone.querySelectorAll('[data-msg-inv]').forEach((b) => b.addEventListener('click', () => copier(`Bonjour, vous êtes invité(e) dans l'équipe de ${nomM(m)} sur Import Public. `
+      + `Connectez-vous, ou créez votre compte, avec l'adresse e-mail ${b.dataset.msgInv} ici : ${cfg.urlSite}/#/compte?inscription=1 Votre espace apparaîtra ensuite dans « Mon compte ».`)));
+    zone.querySelectorAll('[data-annuler-inv]').forEach((b) => b.addEventListener('click', () => occupe(b, async () => {
+      const { error } = await sb.rpc('annuler_invitation', { p_id: b.dataset.annulerInv }); if (error) toast(msgErreur(error), 'ko'); else recharger();
+    })));
     zone.querySelectorAll('[data-retirer]').forEach((b) => b.addEventListener('click', () => {
       if (!confirm('Retirer ce membre de la boutique ?')) return;
       occupe(b, async () => {
@@ -351,10 +359,10 @@ window.IP_MARCHANDS = function (ctx) {
       ev.preventDefault();
       occupe(fm.querySelector('button'), async () => {
         const wa = fm.wa.value.trim();
-        const { error } = await sb.rpc('gerer_membre', { p_marchand: m.id, p_email: fm.email.value.trim(), p_role: fm.role.value, p_pays: fm.pays.value || null,
+        const { data: r, error } = await sb.rpc('gerer_membre', { p_marchand: m.id, p_email: fm.email.value.trim(), p_role: fm.role.value, p_pays: fm.pays.value || null,
           p_zone: fm.zone.value.trim() || null, p_whatsapp: wa ? normTel(wa, fm.pays.value || 'TG') : null, p_contact_public: fm.public.checked });
         if (error) { toast(msgErreur(error), 'ko'); return; }
-        toast('Membre enregistré, il est prévenu'); recharger();
+        toast(r && r.invitation ? 'Invitation enregistrée : envoyez-lui le message d\'invitation' : 'Membre enregistré, il est prévenu'); recharger();
       });
     });
     const fi = document.getElementById('form-inter');
