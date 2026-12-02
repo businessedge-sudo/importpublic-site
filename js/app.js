@@ -39,6 +39,13 @@
   // On garde le DERNIER lien cliqué pendant 30 jours, pour compter visites, comptes et commandes par lien.
   function capterSource() {
     const p = new URLSearchParams(location.search);
+    // Lien d'un représentant de boutique (formule Entreprise) : ?rep=CODE
+    const rep = (p.get('rep') || '').trim().toLowerCase();
+    if (/^[a-z0-9-]{3,40}$/.test(rep)) {
+      memo.ecrire('ip_rep', { code: rep, t: Date.now() });
+      p.delete('rep');
+      history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '') + location.hash);
+    }
     const code = (p.get('src') || '').trim().toLowerCase();
     if (!/^[a-z0-9-]{2,40}$/.test(code)) return;
     let visiteur = memo.lire('ip_visiteur');
@@ -56,6 +63,8 @@
     return x && Date.now() - x.t <= DUREE_PARRAINAGE ? x.code : null;
   };
   const attribuerSource = (ids) => {
+    const rep = memo.lire('ip_rep');
+    if (rep && Date.now() - rep.t <= DUREE_PARRAINAGE) sb.rpc('attribuer_representant', { p_code: rep.code, p_commande: ids.commande || null, p_demande: ids.demande || null }).then(() => {}, () => {});
     const code = sourceValide();
     if (code) sb.rpc('attribuer_source', { p_code: code, p_commande: ids.commande || null, p_demande: ids.demande || null }).then(() => {}, () => {});
   };

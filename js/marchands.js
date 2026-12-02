@@ -50,18 +50,28 @@ window.IP_MARCHANDS = function (ctx) {
 
   async function chargerMesMarchands() {
     if (!etat.session) { etat.mesMarchands = []; return []; }
-    const { data } = await sb.rpc('mes_marchands');
+    const [{ data }, { data: roles }] = await Promise.all([sb.rpc('mes_marchands'),
+      sb.from('membres_marchand').select('marchand_id,role').eq('user_id', etat.session.user.id)]);
+    etat.rolesMarchand = Object.fromEntries((roles || []).map((r) => [r.marchand_id, r.role]));
     etat.mesMarchands = data || [];
     return etat.mesMarchands;
   }
   const voit = (code) => (etat.fonctions || []).includes(code);
+
+  const ROLE_ESPACE = { representant: 'Mon espace représentant', gestionnaire: 'Gestion de la boutique' };
+  const ROLES = { proprietaire: 'Propriétaire', gestionnaire: 'Gestionnaire / secrétaire', representant: 'Représentant' };
+  const PAYS = { TG: 'Togo', BJ: 'Bénin', CI: 'Côte d\'Ivoire', GH: 'Ghana', BF: 'Burkina Faso', NE: 'Niger', ML: 'Mali', SN: 'Sénégal', NG: 'Nigeria', GN: 'Guinée', CM: 'Cameroun', GA: 'Gabon' };
+  const nomPays = (c) => PAYS[(c || '').toUpperCase()] || c || '';
+  const optionsPays = (sel) => Object.entries(PAYS).map(([c, n]) => `<option value="${c}"${c === (sel || '').toUpperCase() ? ' selected' : ''}>${n}</option>`).join('');
+  const lienRep = (slug, code) => `${cfg.urlSite}/?rep=${encodeURIComponent(code)}#/boutique/${slug}`;
 
   // Cartes ajoutées sur la page « Mon compte »
   function cartesCompte() {
     let h = '';
     for (const m of etat.mesMarchands || []) {
       h += `<a class="carte carte-ac" href="#/espace-vendeur/${m.id}"><span class="carte-ac-ico">${I.colis}</span>
-        <div><b>${m.type === 'groupeur' ? 'Mon espace groupeur' : 'Mon espace vendeur'}</b><span>${esc(nomM(m))} · commandes, clients, paiements</span></div>${I.fleche}</a>`;
+        <div><b>${ROLE_ESPACE[(etat.rolesMarchand || {})[m.id]] || (m.type === 'groupeur' ? 'Mon espace groupeur' : 'Mon espace vendeur')}</b>
+          <span>${esc(nomM(m))} · ${(etat.rolesMarchand || {})[m.id] === 'representant' ? 'mon lien, mes ventes' : 'commandes, clients, paiements'}</span></div>${I.fleche}</a>`;
     }
     if (voit('marchands') && !(etat.mesMarchands || []).length) {
       h += `<a class="carte carte-ac" href="#/vendre"><span class="carte-ac-ico">${I.colis}</span>
@@ -213,13 +223,17 @@ window.IP_MARCHANDS = function (ctx) {
     if (!etat.session) { location.hash = '#/compte'; return; }
     const mes = await chargerMesMarchands();
     if (!id) { if (mes.length) location.hash = '#/espace-vendeur/' + mes[0].id; else location.hash = '#/vendre'; return; }
+    const monRole = (etat.rolesMarchand || {})[id] || null; // null : équipe Import Public
+    if (monRole === 'representant') return vueRepresentant(id);
     const { data: e, error } = await sb.rpc('espace_marchand', { p_marchand: id });
     if (error) { vue.innerHTML = `<div class="carte vide">${esc(msgErreur(error))}</div>`; return; }
     const m = e.marchand;
     const onglet = morceaux[2] || 'tableau';
     const groupeur = m.type === 'groupeur';
+    const entreprise = m.formule === 'entreprise';
     const onglets = [['tableau', 'Tableau de bord'], ['commandes', 'Commandes'], groupeur ? ['campagnes', 'Mes groupages'] : ['articles', 'Mes articles'],
-      ['gains', 'Mes gains'], ['clients', 'Clients'], ['fiche', 'Ma boutique']];
+      ...(monRole === 'gestionnaire' ? [] : [['gains', 'Mes gains']]), ...(entreprise || !monRole ? [['equipe', 'Équipe et pays']] : []),
+      ['clients', 'Clients'], ['fiche', 'Ma boutique']];
     const aTraiter = e.commandes.filter((c) => (c.type === 'article' && c.statut === 'nouvelle') || c.declare).length;
     vue.innerHTML = `
       <div class="ev-tete"><div><h1>${esc(nomM(m))}</h1><p class="discret">${groupeur ? 'Espace groupeur' : 'Espace vendeur'} · ${badgeM(m)}${m.statut === 'suspendu' ? ' <span class="badge badge-ko">Suspendu</span>' : ''}</p></div></div>
@@ -234,6 +248,141 @@ window.IP_MARCHANDS = function (ctx) {
     else if (onglet === 'clients') clients(zone, e);
     else if (onglet === 'gains') gains(zone, m).then(() => brancherIdentite(m, recharger));
     else if (onglet === 'fiche') fiche(zone, m, recharger);
+    else if (onglet === 'equipe') equipe(zone, m, recharger);
+  }
+
+  // ==================================================================
+  // Formule Entreprise : équipe, représentants par pays, ventes
+  // ==================================================================
+  const PERIODES = [[7, '7 jours'], [30, '30 jours'], [90, '3 mois'], [365, '12 mois'], [0, 'Tout']];
+  function htmlTableauVentes(t, avecRep) {
+    const ligne = (v) => `<tr><td>${esc(date(v.quand))}</td><td>${esc(v.produit || '')}${v.quantite > 1 ? ' × ' + v.quantite : ''}${v.client ? `<br><small class="discret">${esc(v.client)}</small>` : ''}</td>
+      ${avecRep ? `<td>${esc(v.representant || '-')}</td>` : ''}<td>${esc(nomPays(v.pays))}</td><td>${fcfa(v.montant)}</td>
+      <td><span class="badge badge-${v.source === 'plateforme' ? 'ok' : 'info'}">${v.source === 'plateforme' ? 'Import Public' : 'Déclarée'}</span>
+      ${v.source === 'declaree' ? ` <button class="btn btn-lien btn-petit" data-suppr-vd="${v.id}" title="Supprimer">✕</button>` : ''}</td></tr>`;
+    return `<div class="tuiles">
+        <div class="tuile vert"><b>${fcfa(t.total.montant)}</b><span>Ventes (${t.total.ventes})</span></div>
+        <div class="tuile bleu"><b>${fcfa(t.total.plateforme)}</b><span>Via Import Public</span></div>
+        <div class="tuile orange"><b>${fcfa(t.total.declarees)}</b><span>Déclarées (hors plateforme)</span></div></div>
+      ${avecRep ? `<div class="rangee-cartes">
+        <div class="carte"><h2>Par représentant</h2>${t.par_representant.length ? `<table class="tableau"><thead><tr><th>Représentant</th><th>Pays</th><th>Ventes</th><th>Montant</th></tr></thead><tbody>
+          ${t.par_representant.map((r) => `<tr><td>${esc(r.nom)}</td><td>${esc(nomPays(r.pays))}</td><td>${r.ventes}</td><td>${fcfa(r.montant)}</td></tr>`).join('')}</tbody></table>` : '<p class="discret">Aucune vente sur la période.</p>'}</div>
+        <div class="carte"><h2>Par pays</h2>${t.par_pays.length ? `<table class="tableau"><thead><tr><th>Pays</th><th>Ventes</th><th>Montant</th></tr></thead><tbody>
+          ${t.par_pays.map((r) => `<tr><td>${esc(nomPays(r.pays))}</td><td>${r.ventes}</td><td>${fcfa(r.montant)}</td></tr>`).join('')}</tbody></table>` : '<p class="discret">Aucune vente sur la période.</p>'}</div></div>` : ''}
+      <div class="carte"><h2>Dernières ventes</h2>${t.dernieres.length ? `<div class="tableau-defile"><table class="tableau"><thead><tr><th>Date</th><th>Produit</th>${avecRep ? '<th>Représentant</th>' : ''}<th>Pays</th><th>Montant</th><th></th></tr></thead>
+        <tbody>${t.dernieres.map(ligne).join('')}</tbody></table></div>` : '<p class="discret">Aucune vente sur la période.</p>'}</div>`;
+  }
+  function htmlDeclarer(membres, estRep) {
+    const reps = (membres || []).filter((x) => x.role === 'representant');
+    return `<form class="carte" id="form-vd"><h2>Déclarer une vente faite hors Import Public</h2>
+      <p class="discret">Pour les ventes conclues directement (clients d'un autre pays, vente en boutique…) : elles apparaissent dans les chiffres ${estRep ? 'de votre entreprise' : 'par représentant et par pays'}. Import Public ne prend rien dessus.</p>
+      <div class="rangee"><div><label>Produit</label><input name="produit" required></div><div><label>Quantité</label><input name="qte" type="number" min="1" value="1"></div></div>
+      <div class="rangee"><div><label>Montant total (F CFA)</label><input name="montant" type="number" min="0" required></div>
+        <div><label>Pays du client</label><select name="pays"><option value="">${estRep ? 'Mon pays' : 'Pays du représentant (ou Togo)'}</option>${optionsPays('')}</select></div></div>
+      <div class="rangee"><div><label>Client (facultatif)</label><input name="client"></div><div><label>Date</label><input name="date" type="date" value="${new Date().toISOString().slice(0, 10)}"></div></div>
+      ${!estRep && reps.length ? `<label>Représentant</label><select name="rep"><option value="">Aucun (vente de la boutique)</option>${reps.map((r) => `<option value="${r.user_id}">${esc(r.nom || r.email)} · ${esc(nomPays(r.pays))}</option>`).join('')}</select>` : ''}
+      <button class="btn" style="margin-top:12px">Enregistrer la vente</button></form>`;
+  }
+  function brancherVentes(id, recharger) {
+    const f = document.getElementById('form-vd');
+    if (f) f.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      occupe(f.querySelector('button'), async () => {
+        const { error } = await sb.rpc('declarer_vente', { p_marchand: id, p_produit: f.produit.value, p_quantite: Number(f.qte.value) || 1, p_montant: Number(f.montant.value),
+          p_pays: f.pays.value || null, p_client: f.client.value || null, p_telephone: null, p_date: f.date.value || null, p_note: null, p_representant: f.rep ? (f.rep.value || null) : null });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Vente enregistrée'); recharger();
+      });
+    });
+    vue.querySelectorAll('[data-suppr-vd]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('Supprimer cette vente déclarée ?')) return;
+      occupe(b, async () => {
+        const { error } = await sb.rpc('supprimer_vente_declaree', { p_id: b.dataset.supprVd });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Vente supprimée'); recharger();
+      });
+    }));
+    vue.querySelectorAll('[data-periode]').forEach((b) => b.addEventListener('click', () => { etat.periodeEntreprise = Number(b.dataset.periode); recharger(); }));
+  }
+  const htmlPeriodes = () => `<div class="filtres">${PERIODES.map(([j, l]) => `<button type="button" class="filtre${(etat.periodeEntreprise ?? 30) === j ? ' actif' : ''}" data-periode="${j}">${l}</button>`).join('')}</div>`;
+  const copier = async (txt) => { try { await navigator.clipboard.writeText(txt); toast('Lien copié'); } catch { prompt('Copiez le lien :', txt); } };
+
+  async function equipe(zone, m, recharger) {
+    const jours = etat.periodeEntreprise ?? 30;
+    const [{ data: t, error: e1 }, { data: mb, error: e2 }] = await Promise.all([
+      sb.rpc('tableau_entreprise', { p_marchand: m.id, p_jours: jours || null }), sb.rpc('membres_boutique', { p_marchand: m.id })]);
+    if (e1 || e2) { zone.innerHTML = `<div class="carte vide">${esc(msgErreur(e1 || e2))}</div>`; return; }
+    const gerer = mb.peut_gerer;
+    zone.innerHTML = `${m.formule !== 'entreprise' ? '<div class="alerte alerte-info">Cette boutique n\'est pas en formule Entreprise : seule l\'équipe Import Public peut gérer ses membres.</div>' : ''}
+      ${htmlPeriodes()}${htmlTableauVentes(t, true)}
+      ${htmlDeclarer(mb.membres, false)}
+      <div class="carte"><h2>Équipe</h2>
+        <p class="discret">Le propriétaire voit tout. Le gestionnaire (secrétaire) traite les commandes, sans accès aux gains. Chaque représentant a son lien personnel et ne voit que ses ventes.</p>
+        <div class="tableau-defile"><table class="tableau"><thead><tr><th>Membre</th><th>Rôle</th><th>Pays</th><th>Lien du représentant</th>${gerer ? '<th></th>' : ''}</tr></thead><tbody>
+        ${mb.membres.map((x) => `<tr><td>${esc(x.nom || '')}<br><small class="discret">${esc(x.email || '')}${x.whatsapp ? ' · ' + esc(x.whatsapp) : ''}</small></td>
+          <td>${esc(ROLES[x.role] || x.role)}</td><td>${esc(nomPays(x.pays))}${x.zone ? `<br><small class="discret">${esc(x.zone)}</small>` : ''}</td>
+          <td>${x.code_lien ? `<button class="btn btn-second btn-petit" data-copier-rep="${esc(lienRep(m.slug, x.code_lien))}">Copier son lien</button>` : ''}</td>
+          ${gerer ? `<td>${x.role === 'proprietaire' ? '' : `<button class="btn btn-lien btn-petit" data-retirer="${x.user_id}">Retirer</button>`}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>
+      ${gerer ? `<form class="carte" id="form-membre"><h2>Ajouter ou modifier un membre</h2>
+        <p class="discret">La personne doit d'abord créer son compte sur Import Public avec cet e-mail. Pour modifier un membre, saisissez à nouveau son e-mail.</p>
+        <div class="rangee"><div><label>E-mail du compte</label><input name="email" type="email" required></div>
+          <div><label>Rôle</label><select name="role"><option value="representant">Représentant</option><option value="gestionnaire">Gestionnaire / secrétaire</option>
+            ${!etat.rolesMarchand || !etat.rolesMarchand[m.id] ? '<option value="proprietaire">Propriétaire</option>' : ''}</select></div></div>
+        <div class="rangee"><div><label>Pays</label><select name="pays"><option value="">-</option>${optionsPays('')}</select></div><div><label>Ville ou zone</label><input name="zone" placeholder="Abidjan, Cotonou…"></div></div>
+        <div class="rangee"><div><label>WhatsApp professionnel</label><input name="wa" type="tel" placeholder="+225…"></div>
+          <div><label class="case" style="margin-top:28px"><input type="checkbox" name="public" checked> Afficher ce contact aux clients de son pays</label></div></div>
+        <button class="btn" style="margin-top:12px">Enregistrer</button></form>` : ''}
+      <form class="carte" id="form-inter"><h2>Clients hors du Togo</h2>
+        <p class="discret">Import Public livre au Togo. Les clients d'un autre pays voient sur votre boutique le WhatsApp de vos représentants dans leur pays, et à défaut ce numéro (votre secrétaire par exemple).</p>
+        <label>WhatsApp pour les clients étrangers</label><input name="wa" type="tel" value="${esc(mb.contact_international || '')}" placeholder="+228…">
+        <button class="btn btn-second" style="margin-top:12px">Enregistrer</button></form>`;
+    brancherVentes(m.id, recharger);
+    zone.querySelectorAll('[data-copier-rep]').forEach((b) => b.addEventListener('click', () => copier(b.dataset.copierRep)));
+    zone.querySelectorAll('[data-retirer]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('Retirer ce membre de la boutique ?')) return;
+      occupe(b, async () => {
+        const { error } = await sb.rpc('retirer_membre', { p_marchand: m.id, p_user: b.dataset.retirer });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Membre retiré'); recharger();
+      });
+    }));
+    const fm = document.getElementById('form-membre');
+    if (fm) fm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      occupe(fm.querySelector('button'), async () => {
+        const wa = fm.wa.value.trim();
+        const { error } = await sb.rpc('gerer_membre', { p_marchand: m.id, p_email: fm.email.value.trim(), p_role: fm.role.value, p_pays: fm.pays.value || null,
+          p_zone: fm.zone.value.trim() || null, p_whatsapp: wa ? normTel(wa, fm.pays.value || 'TG') : null, p_contact_public: fm.public.checked });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Membre enregistré, il est prévenu'); recharger();
+      });
+    });
+    const fi = document.getElementById('form-inter');
+    fi.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      occupe(fi.querySelector('button'), async () => {
+        const wa = fi.wa.value.trim();
+        const { error } = await sb.rpc('regler_contact_international', { p_marchand: m.id, p_whatsapp: wa ? normTel(wa, 'TG') : null });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Contact enregistré'); recharger();
+      });
+    });
+  }
+
+  async function vueRepresentant(id) {
+    const jours = etat.periodeEntreprise ?? 30;
+    const { data: t, error } = await sb.rpc('tableau_entreprise', { p_marchand: id, p_jours: jours || null });
+    if (error) { vue.innerHTML = `<div class="carte vide">${esc(msgErreur(error))}</div>`; return; }
+    const lien = t.mon_lien ? lienRep(t.boutique.slug, t.mon_lien) : `${cfg.urlSite}/#/boutique/${t.boutique.slug}`;
+    vue.innerHTML = `
+      <div class="ev-tete"><div><h1>${esc(t.boutique.nom)}</h1><p class="discret">Espace représentant</p></div></div>
+      <div class="carte"><h2>Votre lien personnel</h2>
+        <p class="discret">Les commandes passées sur Import Public depuis ce lien vous sont attribuées.</p>
+        <div class="ls-url"><code>${esc(lien)}</code><button type="button" class="btn btn-second btn-petit" id="rep-copier">Copier</button>
+          <a class="btn btn-ok btn-petit" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Découvrez ' + t.boutique.nom + ' : ' + lien)}">Partager sur WhatsApp</a></div></div>
+      ${htmlPeriodes()}${htmlTableauVentes(t, false)}${htmlDeclarer([], true)}`;
+    document.getElementById('rep-copier').addEventListener('click', () => copier(lien));
+    brancherVentes(id, () => vueRepresentant(id));
   }
 
   function tableau(zone, e, m) {
@@ -561,13 +710,25 @@ window.IP_MARCHANDS = function (ctx) {
         <h1>${esc(nomM(m))}</h1>
         <p>${badgeM(m)} ${m.ville ? '· ' + esc(m.ville) : ''}</p>
         ${m.description ? `<p>${esc(m.description)}</p>` : ''}
-        <p class="discret">Les commandes, le suivi et le service client passent par Import Public. Vous payez directement ${esc(nomM(m))}.</p>
+        <p class="discret">Les commandes, le suivi et le service client passent par Import Public, qui sécurise votre paiement jusqu'à la réception.</p>
       </div>
+      <div id="bq-contacts"></div>
       ${(camps || []).length ? `<h2>Achats groupés</h2><div class="grille-ev">${camps.map((c) => `<a class="carte ev-art" href="#/campagne/${c.id}">
         ${c.image_url ? `<img src="${esc(urlImageCampagne(c.image_url))}" alt="">` : ''}<div><b>${esc(c.titre)}</b><p>${fcfa(c.prix_unitaire)} · ${esc(lib(c.statut))}</p></div></a>`).join('')}</div>` : ''}
       ${(offres || []).length ? `<h2>Articles disponibles</h2><div class="grille-ev">${offres.map((o) => `<a class="carte ev-art" href="#/article/${o.id}">
         ${o.image_url ? `<img src="${esc(urlImageCampagne(o.image_url))}" alt="">` : ''}<div><b>${esc(o.titre)}</b><p>${fcfa(o.prix)}${o.statut === 'epuisee' ? ' · Épuisé' : ''}</p></div></a>`).join('')}</div>` : ''}
       ${!(camps || []).length && !(offres || []).length ? '<div class="carte vide">Cette boutique n\'a pas encore d\'article en ligne.</div>' : ''}`;
+    // Clients hors du Togo : représentants de la boutique dans leur pays
+    const { data: ct } = await sb.rpc('contacts_boutique', { p_marchand: m.id });
+    const z = document.getElementById('bq-contacts');
+    if (z && ct && (ct.international || (ct.representants || []).length)) {
+      const msg = `Bonjour, je vous contacte depuis la boutique ${nomM(m)} sur Import Public.`;
+      z.innerHTML = `<div class="carte bq-inter"><h2>Vous êtes hors du Togo ?</h2>
+        <p class="discret">Import Public livre au Togo. Ailleurs, ${esc(nomM(m))} vous sert directement : contactez son représentant dans votre pays.</p>
+        <div class="bq-reps">${(ct.representants || []).map((r) => `<a class="btn btn-second btn-petit" target="_blank" rel="noopener" href="${esc(waLien(r.whatsapp, msg))}">
+          ${esc(nomPays(r.pays))}${r.zone ? ' · ' + esc(r.zone) : ''} : ${esc(r.nom || 'Représentant')}</a>`).join('')}
+          ${ct.international ? `<a class="btn btn-ok btn-petit" target="_blank" rel="noopener" href="${esc(waLien(ct.international, msg))}">Autre pays : nous écrire sur WhatsApp</a>` : ''}</div></div>`;
+    }
   }
 
   return {
