@@ -39,6 +39,18 @@ window.IP_AC = function (ctx) {
   // ==================================================================
   async function vueAmbassadeur(sous, params, m) {
     if (etat.ac && !sous) { location.hash = '#/ac'; return; }
+    // Recrutement sur invitation : les personnes non invitées voient un message, pas le parcours
+    if (!etat.ac) {
+      const { data: invite } = etat.session ? await sb.rpc('peut_devenir_ac') : { data: false };
+      if (!invite) {
+        vue.innerHTML = `<section class="hero-ac"><div><p class="sur-titre">Ambassadeurs Commerciaux</p>
+            <h1>Recrutement sur invitation</h1>
+            <p>Merci pour votre intérêt ! Notre équipe d'ambassadeurs est complète pour le moment. Nous recrutons par vagues, sur invitation.</p></div></section>
+          <div class="carte"><p>Vous avez reçu une invitation ? Connectez-vous avec l'adresse e-mail à laquelle elle a été envoyée.</p>
+            ${etat.session ? '' : '<a class="btn" href="#/compte">Se connecter</a>'}</div>`;
+        return;
+      }
+    }
     if (sous === 'formation') return listeFormation('#/ambassadeur');
     if (sous === 'module') return pageModule(Number(m[2]), '#/ambassadeur');
     if (sous === 'conditions') return pageConditions();
@@ -73,7 +85,9 @@ window.IP_AC = function (ctx) {
           <table class="tableau-simple"><tbody>
             <tr><td>Nouveau client inscrit avec votre lien, première commande livrée</td><td class="montant">${fcfa(p.commission_acquisition)}</td></tr>
             <tr><td>Commande que vous avez préparée avec un client, livrée</td><td class="montant">${fcfa(p.commission_assistance)}</td></tr>
-            <tr><td>Simple inscription, commande non livrée, vos propres achats</td><td class="montant">0 F</td></tr>
+            <tr><td>Boutique apportée : premier abonnement payé et au moins ${p.prime_articles_min || 5} articles en ligne (Starter / Pro / Premium)</td><td class="montant">${fcfa(p.prime_starter)} / ${fcfa(p.prime_pro)} / ${fcfa(p.prime_premium)}</td></tr>
+            <tr><td>Groupeur apporté : première campagne commandée</td><td class="montant">${fcfa(p.prime_groupeur)}</td></tr>
+            <tr><td>Simple inscription, commande non livrée, vos propres achats ou votre propre boutique</td><td class="montant">0 F</td></tr>
           </tbody></table>
           <p class="aide">Payé par Import Public après vérification de la livraison. Jamais deux commissions sur une même commande.</p>
         </div>

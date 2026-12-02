@@ -1809,8 +1809,7 @@
       const carteAC = etat.ac
         ? `<a class="carte carte-ac" href="#/ac"><span class="carte-ac-ico">${I.personnes}</span>
              <div><b>Espace Ambassadeur Commercial</b><span>${etat.ac.statut === 'actif' ? 'Votre lien, vos clients, vos commissions' : 'Statut suspendu'}</span></div>${I.fleche}</a>`
-        : `<a class="carte carte-ac" href="#/ambassadeur"><span class="carte-ac-ico">${I.personnes}</span>
-             <div><b>Devenir Ambassadeur Commercial</b><span>Facultatif · Faites connaître Import Public, aidez vos proches et gagnez des commissions</span></div>${I.fleche}</a>`;
+        : '<div id="zone-carte-ac"></div>'; // recrutement sur invitation : la carte n'apparaît qu'aux personnes invitées
       // Membres de l'équipe : accès direct à l'espace équipe (application séparée, installable sur le téléphone)
       const carteEquipe = ['admin', 'assistant', 'groupeur', 'representant', 'partenaire'].includes(p.role)
         ? `<a class="carte carte-ac carte-equipe" href="${esc(cfg.urlEquipe)}/" target="_blank" rel="noopener"><span class="carte-ac-ico">${I.engrenage}</span>
@@ -1842,6 +1841,11 @@
         </form>
         <button class="btn btn-second btn-large" id="deconnexion">Se déconnecter</button>
         </div></div>`;
+      if (!etat.ac) sb.rpc('peut_devenir_ac').then(({ data }) => {
+        const z = document.getElementById('zone-carte-ac');
+        if (data && z) z.outerHTML = `<a class="carte carte-ac" href="#/ambassadeur"><span class="carte-ac-ico">${I.personnes}</span>
+             <div><b>Devenir Ambassadeur Commercial</b><span>Vous êtes invité(e) · Faites connaître Import Public et gagnez des commissions</span></div>${I.fleche}</a>`;
+      }, () => {});
       document.getElementById('form-profil').addEventListener('submit', (ev) => {
         ev.preventDefault();
         occupe(ev.target.querySelector('button'), async () => {
