@@ -349,7 +349,7 @@ window.IP_MARCHANDS = function (ctx) {
         <label>WhatsApp pour les clients étrangers</label><input name="wa" type="tel" value="${esc(mb.contact_international || '')}" placeholder="+228…">
         <button class="btn btn-second" style="margin-top:12px">Enregistrer</button></form>`;
     brancherVentes(m.id, recharger);
-    const lienInvit = (tok) => `${cfg.urlSite}/#/invitation/${tok}`;
+    const lienInvit = (tok) => `${cfg.urlSite}/?invitation=1#/invitation/${tok}`;
     const texteInvit = (role, tok) => `Bonjour, je vous invite à rejoindre ${nomM(m)} sur Import Public en tant que ${ROLES[role].toLowerCase()}. `
       + `Ouvrez ce lien, créez votre compte (ou connectez-vous) et acceptez l'invitation : ${lienInvit(tok)}`;
     zone.querySelectorAll('[data-inviter]').forEach((b) => b.addEventListener('click', () => {
