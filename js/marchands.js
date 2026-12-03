@@ -461,6 +461,7 @@ window.IP_MARCHANDS = function (ctx) {
           <span>${m.type === 'groupeur' ? 'Groupages publiés' : 'Articles en vente'}</span></div>
       </div>
       ${m.formule === 'entreprise' ? guideDemarrage(e, m) : ''}
+      <div id="zone-stats"></div>
       ${m.identite_statut && m.identite_statut !== 'verifiee' ? `<div class="alerte alerte-info">${m.identite_statut === 'en_attente' ? 'Votre pièce d\'identité est en cours de vérification.' : `Avant votre premier versement, vérifiez votre identité : <a href="#/espace-vendeur/${m.id}/gains">c'est ici, en 2 minutes</a>.`}</div>` : ''}
       <div class="carte"><h2>Votre lien de boutique</h2>
         <p class="discret">Partagez-le sur vos statuts et dans vos groupes : vos clients voient tous vos ${m.type === 'groupeur' ? 'groupages' : 'articles'} au même endroit.</p>
@@ -473,6 +474,34 @@ window.IP_MARCHANDS = function (ctx) {
     document.getElementById('ev-copier').addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(url); toast('Lien copié'); } catch { prompt('Copiez le lien :', url); }
     });
+    statsVentes(document.getElementById('zone-stats'), m);
+  }
+
+  // Tableau des ventes : chiffre, classement des articles, articles qui ne bougent pas, d'où vient l'argent
+  async function statsVentes(z, m) {
+    const jours = etat.periodeVentes ?? 30;
+    const { data: t, error } = await sb.rpc('stats_ventes_marchand', { p_marchand: m.id, p_jours: jours || null });
+    if (error || !t) { z.innerHTML = ''; return; }
+    const max = Math.max(1, ...t.par_article.map((a) => Number(a.montant)));
+    const lienArt = (a) => a.article_id ? (a.genre === 'article' ? `#/article/${a.article_id}` : `#/campagne/${a.article_id}`) : null;
+    z.innerHTML = `<div class="carte stats-ventes"><div class="stats-tete"><h2>Mes ventes</h2>
+        <div class="filtres">${[[7, '7 jours'], [30, '30 jours'], [90, '3 mois'], [0, 'Tout']].map(([j, l]) => `<button type="button" class="filtre${jours === j ? ' actif' : ''}" data-pv="${j}">${l}</button>`).join('')}</div></div>
+      <div class="tuiles">
+        <div class="tuile vert"><b>${fcfa(t.chiffre)}</b><span>Chiffre d'affaires</span></div>
+        <div class="tuile bleu"><b>${t.ventes}</b><span>Ventes (${t.pieces} pièce${t.pieces > 1 ? 's' : ''})</span></div>
+        <div class="tuile bleu"><b>${fcfa(t.panier_moyen)}</b><span>Panier moyen</span></div>
+        <div class="tuile orange"><b>${fcfa(t.pour_vous)}</b><span>Pour vous</span></div></div>
+      ${t.par_article.length ? `<h3>Ce qui se vend le plus</h3><div class="barres-ventes">${t.par_article.slice(0, 10).map((a) => `<div class="barre-ligne">
+          <span class="barre-titre">${lienArt(a) ? `<a href="${lienArt(a)}">${esc(a.titre || 'Article')}</a>` : esc(a.titre || 'Article')}</span>
+          <span class="barre"><span style="width:${Math.max(3, Math.round(Number(a.montant) / max * 100))}%"></span></span>
+          <span class="barre-val">${fcfa(a.montant)} · ${a.pieces} pce</span></div>`).join('')}</div>
+        ${t.par_article.length > 1 ? `<p class="discret">Le moins vendu sur la période : <b>${esc(t.par_article[t.par_article.length - 1].titre || '')}</b>.</p>` : ''}`
+        : '<p class="discret">Aucune vente sur la période. Partagez vos articles sur WhatsApp pour lancer les ventes.</p>'}
+      ${t.stagnants.length ? `<h3>Articles qui ne bougent pas</h3><p class="discret">En vente depuis plus de ${t.stagnants_jours} jours sans aucune vente sur cette durée. Essayez : baisser un peu le prix, changer la photo principale, ou le partager à nouveau sur vos statuts.</p>
+        <ul class="liste-stagnants">${t.stagnants.map((o) => `<li><a href="#/article/${o.id}">${esc(o.titre)}</a> · ${fcfa(o.prix)} · ${o.derniere_vente ? 'dernière vente le ' + esc(date(o.derniere_vente)) : 'jamais vendu'}</li>`).join('')}</ul>` : ''}
+      ${(t.sources.representants > 0 || t.sources.declarees > 0) ? `<h3>D'où vient l'argent</h3><p>Boutique : <b>${fcfa(t.sources.boutique)}</b> · Représentants : <b>${fcfa(t.sources.representants)}</b> · Ventes déclarées hors plateforme : <b>${fcfa(t.sources.declarees)}</b></p>` : ''}
+    </div>`;
+    z.querySelectorAll('[data-pv]').forEach((b) => b.addEventListener('click', () => { etat.periodeVentes = Number(b.dataset.pv); statsVentes(z, m); }));
   }
 
   function commandes(zone, e, m, recharger) {
@@ -681,6 +710,7 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="tuile bleu"><b>${fcfa(g.verse)}</b><span>Déjà versé</span></div>
         ${groupeur ? `<div class="tuile"><b>${fcfa(g.commission)}</b><span>Commission Import Public</span></div>` : ''}
       </div>
+      ${blocRetrait(g, m)}
       ${g.a_encaisser > 0 ? `<div class="alerte alerte-alerte">Commission due sur vos ventes payées en espèces : <b>${fcfa(g.a_encaisser)}</b>. Réglez-la sur ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">notre lien de paiement</a>` : 'notre lien de paiement'} puis envoyez-nous la référence.</div>` : ''}
       ${!groupeur ? `<div class="carte"><h2>Mon abonnement</h2>
         <p>Formule <b>${esc((g.formule && g.formule.nom) || 'Essai gratuit')}</b> · ${g.abonnement_jusqu_au ? 'jusqu\'au <b>' + esc(date(g.abonnement_jusqu_au)) + '</b>' : ''}
@@ -691,13 +721,46 @@ window.IP_MARCHANDS = function (ctx) {
         <p class="aide">Pour payer ou changer de formule : réglez le montant sur ${lien ? `<a href="${esc(lien)}" target="_blank" rel="noopener">notre lien de paiement</a>` : 'notre lien de paiement'} en indiquant « Abonnement ${esc(nomM(m))} », puis envoyez-nous la référence dans la messagerie.</p></div>`
         : `<div class="carte"><p class="discret">Import Public garde l'argent de vos clients jusqu'à la clôture du groupage, puis vous le verse en retenant <b>${Number(m.taux_commission || 10)} % de votre marge</b> (prix de vente moins votre coût déclaré).</p></div>`}
       <div class="carte"><h2>Détail des ventes</h2>${g.ventes.length ? `<table class="tableau"><thead><tr><th>Vente</th><th>Montant</th>${groupeur ? '<th>Commission</th>' : ''}<th>Pour vous</th><th>Statut</th></tr></thead><tbody>
-        ${g.ventes.map((v) => `<tr><td>${esc(v.produit || '')}<br><small class="discret">${esc(date(v.cree_le))}${v.mode === 'reception' ? ' · espèces' : ''}</small></td><td>${fcfa(v.montant)}</td>
+        ${g.ventes.map((v) => `<tr><td>${esc(v.produit || '')}${Number(v.montant) === 0 ? ' <small class="discret">(solde après un retrait)</small>' : ''}<br><small class="discret">${esc(date(v.cree_le))}${v.mode === 'reception' ? ' · espèces' : ''}</small></td><td>${fcfa(v.montant)}</td>
           ${groupeur ? `<td>${fcfa(v.commission)}<br><small class="discret">${Number(v.taux)} % de ${fcfa(v.marge)}</small></td>` : ''}<td>${fcfa(v.net)}</td><td>${esc(LIB_VENTE[v.statut] || v.statut)}</td></tr>`).join('')}</tbody></table>`
         : '<p class="discret">Aucune vente pour l\'instant.</p>'}</div>
+      ${(g.retraits || []).length ? `<div class="carte"><h2>Mes demandes de retrait</h2>${g.retraits.map((r) => `<p>${esc(date(r.cree_le))} · <b>${fcfa(r.montant)}</b> vers ${r.operateur === 'tmoney' ? 'T-Money' : 'Flooz'} ${esc(r.numero)} ·
+          ${r.statut === 'demande' ? '<span class="badge badge-alerte">En cours</span>' : r.statut === 'paye' ? `<span class="badge badge-ok">Payé</span>${r.frais ? ' · ' + fcfa(r.montant - r.frais) + ' reçus (frais ' + fcfa(r.frais) + ')' : ''}${r.reference ? ' · réf. ' + esc(r.reference) : ''}` : `<span class="badge badge-ko">Non effectué</span> ${esc(r.motif || '')}`}</p>`).join('')}</div>` : ''}
       ${g.reglements.length ? `<div class="carte"><h2>Versements et règlements</h2>${g.reglements.map((r) => `<p>${esc(date(r.cree_le))} · ${r.sens === 'versement' ? 'Versé à vous' : r.sens === 'abonnement' ? 'Abonnement ' + esc(r.note || '') : 'Commission réglée'} · <b>${fcfa(r.montant)}</b>${r.reference ? ' · réf. ' + esc(r.reference) : ''}</p>`).join('')}</div>` : ''}`;
   }
 
+  function blocRetrait(g, m) {
+    const enCours = (g.retraits || []).find((r) => r.statut === 'demande');
+    if (enCours) return `<div class="carte"><h2>Retrait en cours</h2><p>Demande de <b>${fcfa(enCours.montant)}</b> vers ${enCours.operateur === 'tmoney' ? 'T-Money' : 'Flooz'} ${esc(enCours.numero)}, envoyée le ${esc(date(enCours.cree_le))}.
+        Nous la traitons sous 48 h ouvrées ; vous recevez un message dès que l'argent est envoyé.</p>
+      <button type="button" class="btn btn-lien btn-petit" data-annuler-retrait="${enCours.id}">Annuler la demande</button></div>`;
+    const min = Number(g.retrait_minimum || 2000);
+    if (!(g.disponible > 0)) return '';
+    const pct = Number(g.retrait_frais_pct || 0);
+    const num = m.numero_marchand_tmoney || m.numero_marchand_flooz || '';
+    return `<form class="carte" id="form-retrait"><h2>Retirer mon argent</h2>
+      ${g.disponible < min ? `<p class="discret">Vous avez <b>${fcfa(g.disponible)}</b> disponibles. Le retrait est possible à partir de ${fcfa(min)} ; en dessous, il vous est versé automatiquement en fin de mois.</p>` : `
+      <div class="rangee"><div><label>Montant à retirer (F CFA)</label><input name="montant" type="number" min="${min}" max="${g.disponible}" step="1" value="${g.disponible}" required></div>
+        <div><label>Recevoir sur</label><select name="op"><option value="tmoney"${m.numero_marchand_flooz && !m.numero_marchand_tmoney ? '' : ' selected'}>T-Money</option><option value="flooz"${m.numero_marchand_flooz && !m.numero_marchand_tmoney ? ' selected' : ''}>Flooz</option></select></div>
+        <div><label>Numéro</label><input name="num" type="tel" value="${esc(num)}" required></div></div>
+      <p class="aide">Minimum ${fcfa(min)} · traité sous 48 h ouvrées · les frais de transfert Mobile Money sont déduits du montant envoyé${pct > 0 ? ` (environ ${pct} %)` : ''}.</p>
+      <button class="btn btn-large">Demander le retrait</button>`}</form>`;
+  }
+
   function brancherIdentite(m, recharger) {
+    const fr = document.getElementById('form-retrait');
+    if (fr && fr.montant) fr.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      occupe(fr.querySelector('button'), async () => {
+        const { error } = await sb.rpc('demander_retrait', { p_marchand: m.id, p_montant: Number(fr.montant.value), p_operateur: fr.op.value, p_numero: fr.num.value.trim() });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Demande envoyée : nous la traitons sous 48 h ouvrées'); recharger();
+      });
+    });
+    vue.querySelectorAll('[data-annuler-retrait]').forEach((b) => b.addEventListener('click', () => {
+      if (!confirm('Annuler cette demande de retrait ?')) return;
+      occupe(b, async () => { const { error } = await sb.rpc('annuler_retrait', { p_id: b.dataset.annulerRetrait }); if (error) toast(msgErreur(error), 'ko'); else recharger(); });
+    }));
     const f = document.getElementById('form-identite');
     if (!f) return;
     const t = document.getElementById('i-type');
