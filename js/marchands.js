@@ -43,7 +43,7 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="montant-saisir"><span>Montant à saisir</span><b>${fcfa(montant)}</b>
           <button type="button" class="btn btn-second btn-petit" data-copier-montant="${Number(montant) || 0}">Copier le montant</button></div>
         ${lien ? `<a class="btn btn-large btn-ok" href="${esc(lien)}" target="_blank" rel="noopener">📱 Payer ${fcfa(montant)} par Mobile Money</a>` : ''}
-        ${m.paiement_reception ? '<p class="aide"><b>Vous préférez payer en espèces à la livraison ?</b> C\'est possible avec ce vendeur : il vous suffit de payer au moment où il vous remet l\'article.</p>' : ''}
+        ${m.paiement_reception ? '<p class="aide"><b>Vous préférez voir l\'article avant de payer ?</b> Avec ce vendeur, vous pouvez payer au retrait : au point de retrait, vous voyez l\'article, payez par Mobile Money avec ce même lien, puis repartez avec. Pas d\'espèces.</p>' : ''}
         <p class="aide">Pour votre sécurité, n'envoyez jamais d'argent directement à un vendeur avant d'avoir reçu votre article. Après le paiement, envoyez-nous la référence ci-dessous.</p>
       </div>`;
   }
@@ -158,7 +158,7 @@ window.IP_MARCHANDS = function (ctx) {
       vendeur: [
         '<b>Votre boutique en ligne</b>, avec son propre lien à partager sur vos statuts et dans vos groupes.',
         '<b>Paiement sécurisé</b> : vos clients paient Import Public, qui vous reverse tout dès qu\'ils ont reçu leur article. Ils achètent en confiance.',
-        '<b>Paiement en espèces à la livraison</b> possible si vous l\'acceptez.',
+        '<b>Paiement au retrait</b> possible si vous l\'acceptez : le client voit l\'article au point de retrait et paie par Mobile Money à Import Public avant de repartir. Jamais d\'espèces.',
         '<b>1 mois gratuit</b>, puis un abonnement à partir de 2 000 F par mois, <b>sans commission</b> sur vos ventes.',
         '<b>Nous gérons le service client</b> : suivi des commandes, messages à chaque étape, litiges.',
         'Vous suivez vos commandes, vos clients et vos gains depuis votre espace.'],
@@ -482,30 +482,19 @@ window.IP_MARCHANDS = function (ctx) {
       const actions = [];
       if (c.type === 'article' && c.statut === 'nouvelle') actions.push(`<button class="btn btn-ok btn-petit" data-a="confirmer" data-id="${c.id}">Disponible : confirmer</button>`,
         `<button class="btn btn-second btn-petit" data-a="indisponible" data-id="${c.id}">Indisponible</button>`);
-      if (c.type === 'article' && m.paiement_reception && c.statut === 'arrivee' && !c.paye) actions.push(`<button class="btn btn-ok btn-petit" data-a="especes" data-id="${c.id}" data-montant="${c.montant}">Remis et payé en espèces</button>`);
       if (c.type === 'article' && (c.statut === 'payee' || (m.paiement_reception && ['devis_envoye', 'acceptee'].includes(c.statut)))) actions.push(`<button class="btn btn-second btn-petit" data-a="pret" data-id="${c.id}">Article prêt</button>`);
       if (c.type === 'article' && c.statut === 'arrivee' && c.paye) actions.push(`<button class="btn btn-ok btn-petit" data-a="livree" data-id="${c.id}">Remis au client</button>`);
       return `<div class="carte ev-cmd">
         <div class="ev-cmd-tete"><b>${esc(c.produit)}</b>${badge(c.statut)}</div>
         <p class="discret">${c.quantite} pièce${c.quantite > 1 ? 's' : ''}${c.variante ? ' · ' + esc(typeof c.variante === 'string' ? c.variante : Object.values(c.variante || {}).join(', ')) : ''} · ${fcfa(c.montant)} · ${esc(date(c.date))}</p>
         <p>${esc(c.client || 'Client')} · <a href="${esc(waLien(c.telephone || '', 'Bonjour ' + (c.client || '').split(' ')[0] + ', '))}" target="_blank" rel="noopener">${esc(c.telephone || '')}</a></p>
+        ${c.type === 'article' && m.paiement_reception && !c.paye && ['devis_envoye', 'acceptee', 'arrivee'].includes(c.statut) ? '<p class="discret">Paiement au retrait : le client paiera par Mobile Money au point de retrait, l\'article lui sera remis une fois le paiement confirmé.</p>' : ''}
         ${c.declare ? `<div class="alerte alerte-info">Le client a déclaré avoir payé · référence <b>${esc(c.declare)}</b>. Import Public vérifie et vous prévient.</div>` : ''}
         ${c.paye ? `<p class="discret">✓ Payé : ${fcfa(c.paye)}${c.type === 'article' ? (c.statut === 'livree' ? ' · reversé avec votre prochain versement' : ' · l\'argent vous est reversé après la remise') : ' · reversé à la clôture du groupage'}</p>` : ''}
         <div class="boutons">${actions.join('')}</div></div>`;
     }).join('');
     zone.querySelectorAll('[data-a]').forEach((b) => b.addEventListener('click', () => {
       const a = b.dataset.a;
-      if (a === 'especes') {
-        if (!confirm(`Le client a bien reçu son article et vous a payé ${fcfa(b.dataset.montant)} en espèces ?`)) return;
-        occupe(b, async () => {
-          const r1 = await sb.rpc('approuver_paiement', { p_commande: null, p_demande: b.dataset.id, p_montant: Number(b.dataset.montant), p_operateur: 'especes', p_reference: null, p_numero: null });
-          if (r1.error) { toast(msgErreur(r1.error), 'ko'); return; }
-          const r2 = await sb.rpc('marchand_traiter_demande', { p_demande: b.dataset.id, p_action: 'livree', p_montant: null, p_motif: null });
-          if (r2.error) { toast(msgErreur(r2.error), 'ko'); return; }
-          toast('Vente enregistrée'); recharger();
-        });
-        return;
-      }
       let motif = null;
       if (a === 'indisponible') { motif = prompt('Motif (le client le verra) :', 'Article plus disponible pour le moment'); if (motif === null) return; }
       if (a === 'livree' && !confirm('Confirmer que le client a bien reçu son article ?')) return;
@@ -763,7 +752,7 @@ window.IP_MARCHANDS = function (ctx) {
       <h3>Où vous verser votre argent</h3>
       <label>Lien de paiement</label><input name="lien" value="${esc(m.lien_paiement_general || '')}" placeholder="https://…">
       <div class="rangee"><div><label>T-Money</label><input name="tm" type="tel" value="${esc(m.numero_marchand_tmoney || '')}"></div><div><label>Flooz</label><input name="fl" type="tel" value="${esc(m.numero_marchand_flooz || '')}"></div></div>
-      ${m.type === 'vendeur' ? `<label class="case"><input type="checkbox" name="reception" ${m.paiement_reception ? 'checked' : ''}> J'accepte le paiement à la réception du produit</label>` : ''}
+      ${m.type === 'vendeur' ? `<label class="case"><input type="checkbox" name="reception" ${m.paiement_reception ? 'checked' : ''}> J'accepte le paiement au retrait : le client voit l'article au point de retrait et paie par Mobile Money à Import Public avant de repartir (jamais d'espèces)</label>` : ''}
       <button class="btn btn-large" style="margin-top:14px">Enregistrer</button></form>`;
     document.getElementById('form-fiche').addEventListener('submit', (ev) => {
       ev.preventDefault();
