@@ -1,7 +1,7 @@
 {
   "name": "Import Public",
   "short_name": "Import Public",
-  "description": "Achats groupés depuis la Chine, livrés au Togo. Suivez vos colis à chaque étape.",
+  "description": "Achetez en toute confiance, recevez chez vous. Paiement protégé jusqu'à la réception, suivi à chaque étape.",
   "id": "/",
   "start_url": "/?source=app",
   "scope": "/",

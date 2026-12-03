@@ -585,10 +585,11 @@
     const I = window.ICO;
     vue.innerHTML = `
       <section class="intro intro-lome">
-        <h1>Disponible tout de suite</h1>
-        <p>Des articles déjà au Togo, vendus par nos boutiques et par Import Public. Pas d'attente de bateau ni d'avion : le délai est indiqué sur chaque article, retrait au point de votre choix ou livraison. Paiement sécurisé : votre argent n'est versé au vendeur qu'une fois l'article reçu.</p>
-        <p style="display:none">t de retrait.</p>
+        <h1>Achetez en toute confiance, <span>recevez chez vous.</span></h1>
+        <p><b>Votre argent est protégé : le vendeur n'est payé qu'une fois votre article reçu.</b>
+          Payez par T-Money ou Flooz, suivez votre commande à chaque étape, retrait au point de votre choix ou livraison.</p>
       </section>
+      <div class="titre-section"><h2>Disponible tout de suite</h2><span class="discret">Articles déjà au Togo, vendus par nos boutiques et par Import Public</span></div>
       ${cats.length > 1 ? `<div class="filtres filtres-lome"><button class="actif" data-cat="">Tout</button>${cats.map((c) => `<button data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>` : ''}
       ${articles.length ? `<div class="liste-campagnes" id="grille-dispo">${articles.map((o) => carteArticle(o).replace('<article class="campagne carte-lome"', `<article class="campagne carte-lome" data-cat="${esc(o.categorie || '')}"`)).join('')}</div>`
         : `<div class="carte vide"><p><b>Aucun article disponible pour le moment.</b></p><p>Revenez bientôt, ou découvrez nos commandes groupées.</p><a class="btn" href="#/groupages">Voir les commandes groupées</a></div>`}
