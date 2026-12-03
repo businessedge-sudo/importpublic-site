@@ -206,6 +206,11 @@
     const [chemin, qs] = brut.split('?');
     const morceaux = chemin.split('/').filter(Boolean);
     const params = new URLSearchParams(qs || '');
+    // Invitation à rejoindre une boutique en attente (ex. retour après confirmation de l'e-mail) : on y revient une fois connecté
+    if (etat.session && morceaux[0] !== 'invitation' && morceaux[0] !== 'compte') {
+      const inv = memo.lire('ip_invit');
+      if (inv) { location.hash = '#/invitation/' + inv; return; }
+    }
     const onglet = { '': 'disponible', groupages: 'campagnes', campagne: 'campagnes', disponible: 'disponible', article: 'disponible', 'sur-mesure': 'sur-mesure', demande: 'colis',
                      commande: 'colis', colis: 'colis', compte: 'compte', reinitialiser: 'compte',
                      ambassadeur: 'compte', ac: 'compte', messages: 'messages', document: 'messages', avis: 'colis', suivi: 'colis', ...marchands.onglets, ...envois.onglets }[morceaux[0] || ''];

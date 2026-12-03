@@ -4,7 +4,7 @@
 //  - #/boutique/<slug>   : boutique publique d'un marchand
 // Le client paie directement le marchand (son lien ou ses numéros). Toutes les règles sont dans la base.
 window.IP_MARCHANDS = function (ctx) {
-  const { sb, cfg, fcfa, date, esc, waLien, badge, msgErreur, toast, occupe, compresserImage, urlImageCampagne, normTel, lib } = window.IA;
+  const { sb, cfg, fcfa, date, esc, waLien, badge, msgErreur, toast, occupe, compresserImage, urlImageCampagne, normTel, lib, lienArticlePublic, partagerArticle, copierPartageArticle } = window.IA;
   const { etat, vue } = ctx;
   const I = window.ICO;
 
@@ -59,7 +59,7 @@ window.IP_MARCHANDS = function (ctx) {
   const voit = (code) => (etat.fonctions || []).includes(code);
 
   const ROLE_ESPACE = { representant: 'Mon espace représentant', gestionnaire: 'Gestion de la boutique' };
-  const ROLES = { proprietaire: 'Propriétaire', gestionnaire: 'Gestionnaire / secrétaire', representant: 'Représentant' };
+  const ROLES = { proprietaire: 'Propriétaire / associé', gestionnaire: 'Secrétaire / gestionnaire', representant: 'Représentant' };
   const PAYS = { TG: 'Togo', BJ: 'Bénin', CI: 'Côte d\'Ivoire', GH: 'Ghana', BF: 'Burkina Faso', NE: 'Niger', ML: 'Mali', SN: 'Sénégal', NG: 'Nigeria', GN: 'Guinée', CM: 'Cameroun', GA: 'Gabon' };
   const nomPays = (c) => PAYS[(c || '').toUpperCase()] || c || '';
   const optionsPays = (sel) => Object.entries(PAYS).map(([c, n]) => `<option value="${c}"${c === (sel || '').toUpperCase() ? ' selected' : ''}>${n}</option>`).join('');
@@ -314,6 +314,14 @@ window.IP_MARCHANDS = function (ctx) {
     if (e1 || e2) { zone.innerHTML = `<div class="carte vide">${esc(msgErreur(e1 || e2))}</div>`; return; }
     const gerer = mb.peut_gerer;
     zone.innerHTML = `${m.formule !== 'entreprise' ? '<div class="alerte alerte-info">Cette boutique n\'est pas en formule Entreprise : seule l\'équipe Import Public peut gérer ses membres.</div>' : ''}
+      ${gerer ? `<div class="carte"><h2>Ajouter quelqu'un à votre équipe</h2>
+        <p class="discret">Choisissez son rôle : nous créons un lien d'invitation à lui envoyer sur WhatsApp. Il crée son compte avec l'e-mail de son choix et rejoint votre boutique. Pas besoin de son e-mail.</p>
+        <div class="choix-roles">
+          <button type="button" class="choix-role" data-inviter="gestionnaire"><b>Secrétaire / gestionnaire</b><span>Traite les commandes et les articles, ne voit pas vos gains</span></button>
+          <button type="button" class="choix-role" data-inviter="proprietaire"><b>Associé</b><span>Voit et gère tout, comme vous</span></button>
+          <button type="button" class="choix-role" data-inviter="representant"><b>Représentant dans un pays</b><span>Son lien personnel, ses ventes, contact des clients de son pays</span></button>
+        </div>
+        <div id="zone-invit"></div></div>` : ''}
       ${htmlPeriodes()}${htmlTableauVentes(t, true)}
       ${htmlDeclarer(mb.membres, false)}
       <div class="carte"><h2>Équipe</h2>
@@ -323,14 +331,15 @@ window.IP_MARCHANDS = function (ctx) {
           <td>${esc(ROLES[x.role] || x.role)}</td><td>${esc(nomPays(x.pays))}${x.zone ? `<br><small class="discret">${esc(x.zone)}</small>` : ''}</td>
           <td>${x.code_lien ? `<button class="btn btn-second btn-petit" data-copier-rep="${esc(lienRep(m.slug, x.code_lien))}">Copier son lien</button>` : ''}</td>
           ${gerer ? `<td>${x.role === 'proprietaire' ? '' : `<button class="btn btn-lien btn-petit" data-retirer="${x.user_id}">Retirer</button>`}</td>` : ''}</tr>`).join('')}
-        ${(mb.invitations || []).map((i) => `<tr><td>${esc(i.email)}<br><small class="discret">en attente : doit créer son compte avec cet e-mail</small></td><td>${esc(ROLES[i.role] || i.role)}</td>
-          <td>${esc(nomPays(i.pays))}</td><td><button class="btn btn-second btn-petit" data-msg-inv="${esc(i.email)}">Copier le message</button></td>
+        ${(mb.invitations || []).map((i) => `<tr><td>${i.email ? esc(i.email) : 'Invitation par lien'}<br><small class="discret">${i.email ? 'en attente : doit créer son compte avec cet e-mail' : 'en attente : lien valable jusqu\'au ' + esc(date(i.expire_le))}</small></td><td>${esc(ROLES[i.role] || i.role)}</td>
+          <td>${esc(nomPays(i.pays))}</td><td>${i.email ? `<button class="btn btn-second btn-petit" data-msg-inv="${esc(i.email)}">Copier le message</button>`
+            : `<button class="btn btn-second btn-petit" data-copier-lien-invit="${esc(i.token)}" data-role="${i.role}">Copier le message</button>`}</td>
           ${gerer ? `<td><button class="btn btn-lien btn-petit" data-annuler-inv="${i.id}">Annuler</button></td>` : ''}</tr>`).join('')}</tbody></table></div></div>
-      ${gerer ? `<form class="carte" id="form-membre"><h2>Ajouter ou modifier un membre</h2>
+      ${gerer ? `<form class="carte" id="form-membre"><h2>Ou ajouter par e-mail</h2>
         <p class="discret">Si la personne n'a pas encore de compte, elle obtient son accès dès qu'elle s'inscrit avec cet e-mail. Pour modifier un membre, saisissez à nouveau son e-mail.</p>
         <div class="rangee"><div><label>E-mail du compte</label><input name="email" type="email" required></div>
-          <div><label>Rôle</label><select name="role"><option value="representant">Représentant</option><option value="gestionnaire">Gestionnaire / secrétaire</option>
-            ${!etat.rolesMarchand || !etat.rolesMarchand[m.id] ? '<option value="proprietaire">Propriétaire</option>' : ''}</select></div></div>
+          <div><label>Rôle</label><select name="role"><option value="representant">Représentant</option><option value="gestionnaire">Secrétaire / gestionnaire</option>
+            ${!etat.rolesMarchand || !etat.rolesMarchand[m.id] ? '<option value="proprietaire">Propriétaire / associé</option>' : ''}</select></div></div>
         <div class="rangee"><div><label>Pays</label><select name="pays"><option value="">-</option>${optionsPays('')}</select></div><div><label>Ville ou zone</label><input name="zone" placeholder="Abidjan, Cotonou…"></div></div>
         <div class="rangee"><div><label>WhatsApp professionnel</label><input name="wa" type="tel" placeholder="+225…"></div>
           <div><label class="case" style="margin-top:28px"><input type="checkbox" name="public" checked> Afficher ce contact aux clients de son pays</label></div></div>
@@ -340,6 +349,31 @@ window.IP_MARCHANDS = function (ctx) {
         <label>WhatsApp pour les clients étrangers</label><input name="wa" type="tel" value="${esc(mb.contact_international || '')}" placeholder="+228…">
         <button class="btn btn-second" style="margin-top:12px">Enregistrer</button></form>`;
     brancherVentes(m.id, recharger);
+    const lienInvit = (tok) => `${cfg.urlSite}/#/invitation/${tok}`;
+    const texteInvit = (role, tok) => `Bonjour, je vous invite à rejoindre ${nomM(m)} sur Import Public en tant que ${ROLES[role].toLowerCase()}. `
+      + `Ouvrez ce lien, créez votre compte (ou connectez-vous) et acceptez l'invitation : ${lienInvit(tok)}`;
+    zone.querySelectorAll('[data-inviter]').forEach((b) => b.addEventListener('click', () => {
+      const role = b.dataset.inviter;
+      const zi = document.getElementById('zone-invit');
+      zi.innerHTML = `<form class="carte-interne" id="form-invit">
+        ${role === 'representant' ? `<div class="rangee"><div><label>Pays</label><select name="pays" required><option value="">Choisissez</option>${optionsPays('')}</select></div>
+          <div><label>Ville ou zone (facultatif)</label><input name="zone" placeholder="Accra, Dakar…"></div></div>` : ''}
+        <button class="btn" style="margin-top:8px">Créer le lien d'invitation : ${esc(ROLES[role])}</button></form>`;
+      document.getElementById('form-invit').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        const f = ev.target;
+        occupe(f.querySelector('button'), async () => {
+          const { data: tok, error } = await sb.rpc('creer_lien_invitation', { p_marchand: m.id, p_role: role, p_pays: f.pays ? f.pays.value : null, p_zone: f.zone ? f.zone.value.trim() || null : null });
+          if (error) { toast(msgErreur(error), 'ko'); return; }
+          const txt = texteInvit(role, tok);
+          zi.innerHTML = `<div class="alerte alerte-ok" style="margin-top:10px"><b>Lien prêt.</b> Envoyez-le à la personne : il ne sert qu'une fois et reste valable 14 jours.
+            <div class="boutons" style="margin-top:8px"><a class="btn btn-ok btn-petit" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">Envoyer sur WhatsApp</a>
+              <button type="button" class="btn btn-second btn-petit" id="copier-invit">Copier le message</button></div></div>`;
+          document.getElementById('copier-invit').addEventListener('click', () => copier(txt));
+        });
+      });
+    }));
+    zone.querySelectorAll('[data-copier-lien-invit]').forEach((b) => b.addEventListener('click', () => copier(texteInvit(b.dataset.role, b.dataset.copierLienInvit))));
     zone.querySelectorAll('[data-copier-rep]').forEach((b) => b.addEventListener('click', () => copier(b.dataset.copierRep)));
     zone.querySelectorAll('[data-msg-inv]').forEach((b) => b.addEventListener('click', () => copier(`Bonjour, vous êtes invité(e) dans l'équipe de ${nomM(m)} sur Import Public. `
       + `Connectez-vous, ou créez votre compte, avec l'adresse e-mail ${b.dataset.msgInv} ici : ${cfg.urlSite}/#/compte?inscription=1 Votre espace apparaîtra ensuite dans « Mon compte ».`)));
@@ -388,9 +422,31 @@ window.IP_MARCHANDS = function (ctx) {
         <p class="discret">Les commandes passées sur Import Public depuis ce lien vous sont attribuées.</p>
         <div class="ls-url"><code>${esc(lien)}</code><button type="button" class="btn btn-second btn-petit" id="rep-copier">Copier</button>
           <a class="btn btn-ok btn-petit" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Découvrez ' + t.boutique.nom + ' : ' + lien)}">Partager sur WhatsApp</a></div></div>
+      <div class="carte"><h2>Articles à partager</h2><p class="discret">Chaque partage contient votre lien : les commandes vous sont attribuées.</p>
+        <div class="grille-ev" id="rep-articles"><p class="discret">Chargement…</p></div></div>
       ${htmlPeriodes()}${htmlTableauVentes(t, false)}${htmlDeclarer([], true)}`;
     document.getElementById('rep-copier').addEventListener('click', () => copier(lien));
+    const { data: arts } = await sb.from('offres').select('id,titre,accroche,prix,image_url,images').eq('groupeur_id', id).eq('statut', 'active').order('created_at', { ascending: false });
+    const za = document.getElementById('rep-articles');
+    za.innerHTML = (arts || []).map((o) => `<div class="carte ev-art">${o.image_url ? `<img src="${esc(urlImageCampagne(o.image_url))}" alt="">` : ''}
+      <div><b>${esc(o.titre)}</b><p>${fcfa(o.prix)}</p><div class="boutons"><button class="btn btn-ok btn-petit" data-partager="${o.id}">Partager</button>
+        <button class="btn btn-second btn-petit" data-copier-art="${o.id}">Copier</button></div></div></div>`).join('') || '<p class="discret">Aucun article en vente pour le moment.</p>';
+    const urlRep = (o) => lienArticlePublic(o.id, t.mon_lien);
+    za.querySelectorAll('[data-partager]').forEach((b) => b.addEventListener('click', () => { const o = arts.find((x) => x.id === b.dataset.partager); partagerArticle(o, urlRep(o), t.boutique.nom); }));
+    za.querySelectorAll('[data-copier-art]').forEach((b) => b.addEventListener('click', () => { const o = arts.find((x) => x.id === b.dataset.copierArt); copierPartageArticle(o, urlRep(o), t.boutique.nom); }));
     brancherVentes(id, () => vueRepresentant(id));
+  }
+
+  function guideDemarrage(e, m) {
+    const brouillons = e.offres.filter((o) => o.statut === 'brouillon').length;
+    const enVente = e.offres.filter((o) => o.statut === 'active').length;
+    const etape = (fait, titre, texte, lien, bouton) => `<li class="${fait ? 'fait' : ''}"><span class="guide-puce">${fait ? '✓' : ''}</span>
+      <div><b>${titre}</b><p class="discret">${texte}</p>${fait ? '' : `<a class="btn btn-petit" href="${lien}">${bouton}</a>`}</div></li>`;
+    return `<div class="carte guide-demarrage"><h2>Bienvenue ! Votre boutique en 3 étapes</h2><ol>
+      ${etape(!brouillons && enVente > 0, 'Fixez vos prix et publiez', brouillons ? `${brouillons} article${brouillons > 1 ? 's sont prêts' : ' est prêt'} : il ne manque que le prix.` : 'Vos articles sont en vente.', `#/espace-vendeur/${m.id}/articles`, 'Publier mes articles')}
+      ${etape(enVente > 0 && false, 'Partagez sur WhatsApp', 'Touchez « Partager » sur un article : photo et texte sont prêts pour vos statuts et vos groupes.', `#/espace-vendeur/${m.id}/articles`, 'Partager mes articles')}
+      ${etape(false, 'Ajoutez votre équipe', 'Secrétaire, associé, représentants par pays : envoyez-leur un lien d\'invitation sur WhatsApp.', `#/espace-vendeur/${m.id}/equipe`, 'Ajouter mon équipe')}
+    </ol></div>`;
   }
 
   function tableau(zone, e, m) {
@@ -404,6 +460,7 @@ window.IP_MARCHANDS = function (ctx) {
         <div class="tuile orange"><b>${m.type === 'groupeur' ? e.campagnes.filter((c) => c.statut !== 'brouillon').length : e.offres.filter((o) => o.statut === 'active').length}</b>
           <span>${m.type === 'groupeur' ? 'Groupages publiés' : 'Articles en vente'}</span></div>
       </div>
+      ${m.formule === 'entreprise' ? guideDemarrage(e, m) : ''}
       ${m.identite_statut && m.identite_statut !== 'verifiee' ? `<div class="alerte alerte-info">${m.identite_statut === 'en_attente' ? 'Votre pièce d\'identité est en cours de vérification.' : `Avant votre premier versement, vérifiez votre identité : <a href="#/espace-vendeur/${m.id}/gains">c'est ici, en 2 minutes</a>.`}</div>` : ''}
       <div class="carte"><h2>Votre lien de boutique</h2>
         <p class="discret">Partagez-le sur vos statuts et dans vos groupes : vos clients voient tous vos ${m.type === 'groupeur' ? 'groupages' : 'articles'} au même endroit.</p>
@@ -464,12 +521,35 @@ window.IP_MARCHANDS = function (ctx) {
 
   // ---------- Articles (vendeurs) ----------
   function articles(zone, e, m, recharger) {
-    zone.innerHTML = `<button class="btn" id="ev-nouvel">+ Ajouter un article</button>
+    const brouillons = e.offres.filter((o) => o.statut === 'brouillon');
+    const urlArt = (o) => lienArticlePublic(o.id);
+    zone.innerHTML = `${brouillons.length ? `<div class="alerte alerte-info"><b>${brouillons.length} article${brouillons.length > 1 ? 's' : ''} prêt${brouillons.length > 1 ? 's' : ''} à publier.</b>
+        Indiquez votre prix et touchez « Publier » : l'article apparaît aussitôt dans « Disponible tout de suite ». Pour changer le texte ou les photos, touchez « Modifier ».</div>` : ''}
+      <button class="btn" id="ev-nouvel">+ Ajouter un article</button>
       <div id="ev-form"></div>
       <div class="grille-ev">${e.offres.map((o) => `<div class="carte ev-art">
         ${o.image ? `<img src="${esc(urlImageCampagne(o.image))}" alt="">` : ''}
-        <div><b>${esc(o.titre)}</b><p>${fcfa(o.prix)} · ${esc({ active: 'En vente', epuisee: 'Épuisé', brouillon: 'Brouillon', archivee: 'Archivé' }[o.statut] || o.statut)}</p>
-        <button class="btn btn-second btn-petit" data-modif="${o.id}">Modifier</button></div></div>`).join('') || '<div class="carte vide">Aucun article. Ajoutez votre premier article.</div>'}</div>`;
+        <div><b>${esc(o.titre)}</b>
+        ${o.statut === 'brouillon' ? `<p class="discret">Brouillon, pas encore visible</p>
+          <div class="pub-rapide"><input type="number" min="100" step="50" inputmode="numeric" placeholder="Votre prix (F CFA)" data-prix-rapide="${o.id}" value="${Number(o.prix) > 100 ? o.prix : ''}">
+            <button class="btn btn-ok btn-petit" data-publier="${o.id}">Publier</button></div>`
+          : `<p>${fcfa(o.prix)} · ${esc({ active: 'En vente', epuisee: 'Épuisé', archivee: 'Archivé' }[o.statut] || o.statut)}</p>`}
+        <div class="boutons">${o.statut === 'active' ? `<button class="btn btn-ok btn-petit" data-partager="${o.id}">Partager</button>
+            <button class="btn btn-second btn-petit" data-copier-art="${o.id}">Copier le message</button>` : ''}
+          <button class="btn btn-lien btn-petit" data-modif="${o.id}">Modifier</button></div></div></div>`).join('') || '<div class="carte vide">Aucun article. Ajoutez votre premier article.</div>'}</div>`;
+    const parId = (id) => e.offres.find((x) => x.id === id);
+    zone.querySelectorAll('[data-publier]').forEach((b) => b.addEventListener('click', () => {
+      const champ = zone.querySelector(`[data-prix-rapide="${b.dataset.publier}"]`);
+      const prix = Number(champ.value);
+      if (!prix || prix < 100) { toast('Indiquez votre prix de vente en F CFA', 'ko'); champ.focus(); return; }
+      occupe(b, async () => {
+        const { error } = await sb.from('offres').update({ prix, statut: 'active' }).eq('id', b.dataset.publier);
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        toast('Article publié ! Partagez-le maintenant sur WhatsApp.'); recharger();
+      });
+    }));
+    zone.querySelectorAll('[data-partager]').forEach((b) => b.addEventListener('click', () => { const o = parId(b.dataset.partager); partagerArticle(o, urlArt(o), nomM(m)); }));
+    zone.querySelectorAll('[data-copier-art]').forEach((b) => b.addEventListener('click', () => { const o = parId(b.dataset.copierArt); copierPartageArticle(o, urlArt(o), nomM(m)); }));
     const ouvrir = async (oid) => {
       const o = oid ? (await sb.from('offres').select('*').eq('id', oid).single()).data : { statut: 'active' };
       const f = document.getElementById('ev-form');
@@ -739,9 +819,37 @@ window.IP_MARCHANDS = function (ctx) {
     }
   }
 
+  // ==================================================================
+  // #/invitation/<token> : rejoindre une boutique (secrétaire, associé, représentant, propriétaire)
+  // ==================================================================
+  async function vueInvitation(token) {
+    const { data: inv } = await sb.rpc('voir_invitation', { p_token: token || '' });
+    if (!inv) { try { localStorage.removeItem('ip_invit'); } catch { /* */ }
+      vue.innerHTML = '<div class="carte vide">Ce lien d\'invitation n\'est plus valable (déjà utilisé ou annulé). Demandez un nouveau lien à la personne qui vous l\'a envoyé.</div>'; return; }
+    const role = { proprietaire: 'propriétaire', gestionnaire: 'secrétaire / gestionnaire', representant: 'représentant(e)' }[inv.role];
+    vue.innerHTML = `<div class="carte invitation-carte"><p class="sur-titre">Invitation</p>
+      <h1>Rejoignez ${esc(inv.boutique)}</h1>
+      <p>Vous êtes invité(e) en tant que <b>${esc(role)}</b>${inv.pays ? ` pour <b>${esc(nomPays(inv.pays))}</b>${inv.zone ? ' (' + esc(inv.zone) + ')' : ''}` : ''} sur Import Public.</p>
+      ${inv.expiree ? '<div class="alerte alerte-ko">Ce lien a expiré. Demandez un nouveau lien.</div>'
+        : etat.session ? '<button class="btn btn-large" id="inv-accepter">Accepter l\'invitation</button>'
+        : `<p class="discret">Créez votre compte avec l'adresse e-mail de votre choix, ou connectez-vous si vous en avez déjà un. Vous reviendrez ici pour accepter.</p>
+           <div class="boutons"><a class="btn btn-large" href="#/compte?inscription=1&retour=${encodeURIComponent('/invitation/' + token)}">Créer mon compte</a>
+           <a class="btn btn-second btn-large" href="#/compte?retour=${encodeURIComponent('/invitation/' + token)}">Me connecter</a></div>`}</div>`;
+    try { localStorage.setItem('ip_invit', JSON.stringify(token)); } catch { /* */ }
+    const b = document.getElementById('inv-accepter');
+    if (b) b.addEventListener('click', () => occupe(b, async () => {
+      const { data: mid, error } = await sb.rpc('accepter_invitation', { p_token: token });
+      if (error) { toast(msgErreur(error), 'ko'); return; }
+      try { localStorage.removeItem('ip_invit'); } catch { /* */ }
+      await chargerMesMarchands();
+      toast('Bienvenue dans l\'équipe !');
+      location.hash = '#/espace-vendeur/' + mid;
+    }));
+  }
+
   return {
-    routes: { vendre: vueVendre, 'espace-vendeur': vueEspace, boutique: vueBoutique },
-    onglets: { vendre: 'compte', 'espace-vendeur': 'compte', boutique: 'disponible' },
+    routes: { vendre: vueVendre, 'espace-vendeur': vueEspace, boutique: vueBoutique, invitation: vueInvitation },
+    onglets: { vendre: 'compte', 'espace-vendeur': 'compte', boutique: 'disponible', invitation: 'compte' },
     chargerMesMarchands, cartesCompte, marchandDe, blocVendeur, blocPaiementMarchand
   };
 };
