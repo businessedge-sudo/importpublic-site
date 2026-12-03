@@ -3,7 +3,7 @@
 // (tableau de bord, lien de parrainage, clients, recherche, commandes assistées, commissions).
 // Toutes les règles (attribution, commissions, droits) sont appliquées par la base.
 window.IP_AC = function (ctx) {
-  const { sb, cfg, fcfa, date, esc, waLien, lib, badge, msgErreur, toast, occupe, txtVariante, urlImageCampagne } = window.IA;
+  const { sb, cfg, fcfa, date, esc, waLien, lib, badge, msgErreur, toast, occupe, txtVariante, urlImageCampagne, normTel } = window.IA;
   const { etat, vue } = ctx;
   const I = window.ICO;
 
@@ -39,26 +39,34 @@ window.IP_AC = function (ctx) {
   // ==================================================================
   async function vueAmbassadeur(sous, params, m) {
     if (etat.ac && !sous) { location.hash = '#/ac'; return; }
-    // Recrutement sur invitation : les personnes non invitées voient un message, pas le parcours
+    // Recrutement : invités -> parcours direct ; les autres postulent (ville, questions), puis formation et validation
     if (!etat.ac) {
-      const { data: invite } = etat.session ? await sb.rpc('peut_devenir_ac') : { data: false };
-      if (!invite) {
-        vue.innerHTML = `<section class="hero-ac"><div><p class="sur-titre">Ambassadeurs Commerciaux</p>
-            <h1>Recrutement sur invitation</h1>
-            <p>Merci pour votre intérêt ! Notre équipe d'ambassadeurs est complète pour le moment. Nous recrutons par vagues, sur invitation.</p></div></section>
-          <div class="carte"><p>Vous avez reçu une invitation ? Connectez-vous avec l'adresse e-mail à laquelle elle a été envoyée.</p>
-            ${etat.session ? '' : '<a class="btn" href="#/compte">Se connecter</a>'}</div>`;
-        return;
+      const { data: info } = await sb.rpc('infos_candidature_ac');
+      const c = info && info.ma_candidature;
+      const peut = info && (info.invite || (c && ['en_formation', 'a_valider', 'validee'].includes(c.statut)));
+      if (!peut) {
+        if (sous === 'postuler') return pagePostuler(info || {});
+        return presentation(info || {}, false);
       }
     }
     if (sous === 'formation') return listeFormation('#/ambassadeur');
     if (sous === 'module') return pageModule(Number(m[2]), '#/ambassadeur');
     if (sous === 'conditions') return pageConditions();
-    return presentation();
+    return presentation({}, true);
   }
 
-  async function presentation() {
+  const LIB_CAND = {
+    liste_attente: (c) => `Votre candidature est sur liste d'attente : Import Public n'est pas encore lancé à ${esc(c.ville)}. Vous serez contacté(e) en priorité à l'ouverture.`,
+    plus_tard: () => 'Votre candidature est gardée pour une prochaine vague de recrutement. Nous reviendrons vers vous.',
+    refusee: (c) => `Votre candidature n'a pas été retenue${c.motif ? ' : ' + esc(c.motif) : ''}.`
+  };
+  async function presentation(info, peut) {
     const p = await parametres();
+    const c = info.ma_candidature;
+    const cta = peut ? `<a class="btn btn-hero" href="#/ambassadeur/formation">${I.fusee}Commencer</a>`
+      : c && LIB_CAND[c.statut] ? '' : `<a class="btn btn-hero" href="#/ambassadeur/postuler">${I.fusee}Postuler</a>`;
+    const cta2 = peut ? '<a class="btn btn-large" href="#/ambassadeur/formation">Commencer la formation</a>'
+      : c && LIB_CAND[c.statut] ? `<div class="alerte alerte-info">${LIB_CAND[c.statut](c)}</div>` : '<a class="btn btn-large" href="#/ambassadeur/postuler">Postuler</a>';
     vue.innerHTML = `
       <section class="hero-ac">
         <div>
@@ -66,7 +74,7 @@ window.IP_AC = function (ctx) {
           <h1>Devenez Ambassadeur Commercial</h1>
           <p>Faites découvrir Import Public autour de vous, aidez les personnes qui ne sont pas à l'aise avec Internet,
             et soyez rémunéré pour chaque client satisfait.</p>
-          <a class="btn btn-hero" href="#/ambassadeur/formation">${I.fusee}Commencer</a>
+          ${cta}
         </div>
       </section>
 
@@ -101,13 +109,57 @@ window.IP_AC = function (ctx) {
 
       <div class="carte"><h2>Comment devenir ambassadeur</h2>
         <ol class="etapes-paiement">
+          ${peut ? '' : '<li><b>Postulez</b> : votre ville et quelques questions, en 2 minutes.</li>'}
           <li><b>Suivez la formation</b> : 10 courts modules, à votre rythme.</li>
           <li><b>Lisez et acceptez</b> les conditions de collaboration.</li>
-          <li><b>Votre espace s'active</b> avec votre lien de parrainage personnel.</li>
+          <li><b>${peut ? 'Votre espace s\'active' : 'Nous validons votre compte'}</b>${peut ? ' avec votre lien de parrainage personnel.' : ' après un court échange sur WhatsApp, puis votre lien personnel s\'active.'}</li>
         </ol>
-        <a class="btn btn-large" href="#/ambassadeur/formation">Commencer la formation</a>
+        ${cta2}
         <p class="aide">Vous restez client comme avant, avec le même compte. Si vous n'acceptez pas les conditions, rien ne change pour vous.</p>
       </div>`;
+  }
+
+  const CANAUX = ['Groupes et statuts WhatsApp', 'Facebook', 'TikTok', 'Marché, boutique', 'Église, mosquée, association', 'Bureau, collègues', 'Quartier, famille'];
+  async function pagePostuler(info) {
+    if (!ctx.exigerCompte()) return;
+    const villes = info.villes || [];
+    const tel = (etat.profil && etat.profil.telephone) || '';
+    vue.innerHTML = `<a class="retour" href="#/ambassadeur">← Le programme</a><h1>Postuler comme Ambassadeur Commercial</h1>
+      <form class="carte" id="form-postuler">
+        <label>Votre ville</label><select name="ville" required><option value="">Choisissez</option>
+          ${villes.map((v) => `<option value="${esc(v.nom)}">${esc(v.nom)}${!v.ouverte ? ' (bientôt : liste d\'attente)' : v.complet ? ' (complet pour cette vague)' : ''}</option>`).join('')}</select>
+        <p class="aide" id="aide-ville"></p>
+        <label>Votre quartier</label><input name="quartier" placeholder="Ex. : Bè, Agoè, Adidogomé…">
+        <label>Comment allez-vous trouver des clients ?</label>
+        <div class="choix-cases">${CANAUX.map((c) => `<label class="case"><input type="checkbox" name="canal" value="${esc(c)}"> ${esc(c)}</label>`).join('')}</div>
+        <input name="autre" placeholder="Autre (précisez)">
+        <label>Votre disponibilité</label><select name="dispo"><option>Quelques heures par semaine</option><option>Un peu chaque jour</option><option>Surtout le week-end</option><option>À plein temps</option></select>
+        <label>Votre numéro WhatsApp</label><input name="wa" type="tel" required value="${esc(tel)}">
+        <label class="case"><input type="checkbox" name="point"> J'ai une boutique ouverte tous les jours : je peux aussi servir de point de retrait des colis</label>
+        <button class="btn btn-large" style="margin-top:14px">Envoyer ma candidature</button>
+      </form>`;
+    const f = document.getElementById('form-postuler');
+    f.ville.addEventListener('change', () => {
+      const v = villes.find((x) => x.nom === f.ville.value);
+      document.getElementById('aide-ville').textContent = !v ? '' : !v.ouverte
+        ? `Import Public n'est pas encore lancé à ${v.nom}. Laissez votre candidature : vous serez contacté(e) en priorité à l'ouverture.`
+        : v.complet ? `Les candidatures sont fermées pour cette vague à ${v.nom}. Revenez bientôt !` : 'Après l\'envoi, vous pourrez suivre la formation tout de suite.';
+    });
+    f.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const canaux = [...f.querySelectorAll('[name=canal]:checked')].map((x) => x.value);
+      if (f.autre.value.trim()) canaux.push(f.autre.value.trim());
+      if (!canaux.length) { toast('Indiquez comment vous trouverez des clients', 'ko'); return; }
+      occupe(f.querySelector('button'), async () => {
+        const { data: st, error } = await sb.rpc('postuler_ac', { p_ville: f.ville.value, p_quartier: f.quartier.value, p_canaux: canaux.join(', '),
+          p_dispo: f.dispo.value, p_whatsapp: normTel(f.wa.value, 'TG'), p_point: f.point.checked });
+        if (error) { toast(msgErreur(error), 'ko'); return; }
+        if (st === 'liste_attente') {
+          vue.innerHTML = `<div class="carte"><h1>Merci !</h1><p>Import Public n'est pas encore lancé à ${esc(f.ville.value)}. Vous êtes sur la liste d'attente
+            et serez contacté(e) en priorité dès l'ouverture.</p><a class="btn" href="#/">Retour à l'accueil</a></div>`;
+        } else { toast('Candidature enregistrée : place à la formation !'); location.hash = '#/ambassadeur/formation'; }
+      });
+    });
   }
 
   async function chargerFormation() {
@@ -201,6 +253,7 @@ window.IP_AC = function (ctx) {
         const { error } = await sb.rpc('devenir_ambassadeur', { p_version: cond.version });
         if (error) { toast(msgErreur(error), 'ko'); return; }
         await ctx.chargerProfil();
+        if (etat.ac && etat.ac.statut === 'en_attente') { toast('Merci ! Nous validons votre compte et vous prévenons.'); location.hash = '#/ac'; return; }
         toast('Bienvenue parmi les Ambassadeurs Commerciaux !');
         location.hash = '#/ac/lien';
       }));
@@ -236,6 +289,13 @@ window.IP_AC = function (ctx) {
     if (!etat.ac) await ctx.chargerProfil();
     if (!etat.ac) { location.hash = '#/ambassadeur'; return; }
     const r = rub || 'tableau';
+    if (etat.ac.statut === 'en_attente' && !['formation', 'module', 'conditions'].includes(r)) {
+      vue.innerHTML = coquille(r, `<div class="carte"><h2>Candidature en cours de validation</h2>
+        <p>Merci, vous avez terminé la formation et accepté les conditions. Notre équipe vous contacte sur WhatsApp pour un court échange,
+          puis active votre lien personnel. Vous recevrez un message dès que c'est fait.</p>
+        <a class="btn btn-second" href="#/ac/formation">Revoir la formation</a></div>`);
+      return;
+    }
     const pages = { tableau: acTableau, lien: acLien, clients: acClients, recherche: acRecherche, client: acFiche,
                     commander: acCommander, commandes: acCommandes, commissions: acCommissions, formation: acFormation,
                     module: (id) => pageModule(Number(id), '#/ac'), conditions: acConditions };
